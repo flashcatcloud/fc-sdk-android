@@ -278,6 +278,9 @@ internal class CoreFeature(
             )
         }
 
+        // Consent must be available before preparing old native crashes and registering callbacks.
+        trackingConsentProvider = TrackingConsentProvider(consent)
+
         // BIG NOTE !!
         // Please do not move the block bellow.
         // The NDK crash handler `prepareData` function needs to be called exactly at this moment
@@ -287,7 +290,7 @@ internal class CoreFeature(
         // ndk crash folder before the crash was actually handled)
         val nativeSourceOverride = configuration.additionalConfig[Datadog.DD_NATIVE_SOURCE_TYPE] as? String
         prepareNdkCrashData(nativeSourceOverride)
-        setupInfoProviders(appContext, consent)
+        setupInfoProviders(appContext)
         initialized.set(true)
     }
 
@@ -595,13 +598,7 @@ internal class CoreFeature(
         ntpHosts = configuration.ntpHosts
     }
 
-    private fun setupInfoProviders(
-        appContext: Context,
-        consent: TrackingConsent
-    ) {
-        // Tracking Consent Provider
-        trackingConsentProvider = TrackingConsentProvider(consent)
-
+    private fun setupInfoProviders(appContext: Context) {
         // System Info Provider
         systemInfoProvider = BroadcastReceiverSystemInfoProvider(internalLogger = internalLogger)
         systemInfoProvider.register(appContext)

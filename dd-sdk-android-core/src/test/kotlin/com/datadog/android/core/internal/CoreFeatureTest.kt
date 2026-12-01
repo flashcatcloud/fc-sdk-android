@@ -1734,4 +1734,41 @@ internal class CoreFeatureTest {
         assertThat(client.networkInterceptors).isEmpty()
         assertThat(call.execute().code).isEqualTo(200)
     }
+    private fun configureMainProcess() {
+        val manager = mock<ActivityManager>()
+        whenever(appContext.mockInstance.getSystemService(Context.ACTIVITY_SERVICE)).thenReturn(manager)
+        whenever(manager.runningAppProcesses).thenReturn(listOf(forgeAppProcessInfo(Process.myPid(), appContext.fakePackageName)))
+    }
+    @Test
+    fun `M real provider revoke should clear pending NDK delivery`() {
+        configureMainProcess()
+        testedFeature.initialize(appContext.mockInstance, fakeSdkInstanceId, fakeConfig, TrackingConsent.GRANTED)
+        assertThat(testedFeature.ndkCrashHandler).isInstanceOf(DatadogNdkCrashHandler::class.java)
+        val dir = File(testedFeature.storageDir, "ndk-crash-delivery")
+        dir.mkdirs()
+        val delivery = File(dir, "pending.json").apply { writeText("{}") }
+        testedFeature.trackingConsentProvider.setConsent(TrackingConsent.NOT_GRANTED)
+        assertThat(delivery.exists()).isFalse()
+    }
+    @Test
+    fun `M initial denial should clear pending NDK delivery`() {
+        configureMainProcess()
+        val dir = File(File(appContext.mockInstance.cacheDir, CoreFeature.DATADOG_STORAGE_DIR_NAME.format(Locale.US, fakeSdkInstanceId)), "ndk-crash-delivery")
+        dir.mkdirs()
+        val delivery = File(dir, "pending.json").apply { writeText("{}") }
+        testedFeature.initialize(appContext.mockInstance, fakeSdkInstanceId, fakeConfig, TrackingConsent.NOT_GRANTED)
+        assertThat(testedFeature.ndkCrashHandler).isInstanceOf(DatadogNdkCrashHandler::class.java)
+        assertThat(delivery.exists()).isFalse()
+    }
+    @Test
+    fun `M direct handler revoke clears pending NDK delivery`() {
+        configureMainProcess()
+        testedFeature.initialize(appContext.mockInstance, fakeSdkInstanceId, fakeConfig, TrackingConsent.GRANTED)
+        val dir = File(testedFeature.storageDir, "ndk-crash-delivery")
+        dir.mkdirs()
+        val delivery = File(dir, "pending.json").apply { writeText("{}") }
+        (testedFeature.ndkCrashHandler as DatadogNdkCrashHandler).onConsentUpdated(TrackingConsent.GRANTED, TrackingConsent.NOT_GRANTED)
+        assertThat(delivery.exists()).isFalse()
+    }
+
 }

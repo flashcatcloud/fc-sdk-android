@@ -141,6 +141,7 @@ internal class LateCrashQueueTest {
     private class MemoryStore : DataStoreHandler {
         val entries = mutableMapOf<String, Pair<Int, String>>()
         var failWrites = false
+        var failReads = false
         override fun <T : Any> setValue(
             key: String, data: T, version: Int, callback: DataStoreWriteCallback?, serializer: Serializer<T>
         ) {
@@ -152,6 +153,10 @@ internal class LateCrashQueueTest {
         override fun <T : Any> value(
             key: String, version: Int?, callback: DataStoreReadCallback<T>, deserializer: Deserializer<String, T>
         ) {
+            if (failReads) {
+                callback.onFailure()
+                return
+            }
             callback.onSuccess(entries[key]?.let { DataStoreContent(it.first, deserializer.deserialize(it.second)) })
         }
         override fun removeValue(key: String, callback: DataStoreWriteCallback?) {
@@ -160,4 +165,42 @@ internal class LateCrashQueueTest {
         }
         override fun clearAllData() = entries.clear()
     }
+    @Test
+    fun `M first torn journal should recover for next incident`() {
+        store.entries["test.1"] = 1 to "{truncated"
+        val recovered = queue()
+        recovered.resume()
+        recovered.submit("two", ::prepare) { consumed++ }
+        assertThat(consumed).isEqualTo(1)
+    }
+    @Test
+    fun `M two corrupt journals should recover for next incident`() {
+        store.entries["test.0"] = 2 to "{truncated"
+        store.entries["test.1"] = 1 to "{truncated"
+        val recovered = queue()
+        recovered.resume()
+        recovered.submit("two", ::prepare) { consumed++ }
+        assertThat(consumed).isEqualTo(1)
+    }
+    @Test
+    fun `M explicit cleanup recovers corrupt journal`() {
+        store.entries["test.1"] = 1 to "{truncated"
+        val recovered = queue()
+        recovered.clear()
+        recovered.submit("two", ::prepare) { consumed++ }
+        assertThat(consumed).isEqualTo(1)
+    }
+
+    @Test
+    fun `M rebuild unreadable journals W store reports read failure`() {
+        store.failReads = true
+        queue().submit("crash", ::prepare) { consumed++ }
+        assertThat(consumed).isEqualTo(1)
+        store.failReads = false
+        queue().submit("crash", ::prepare) { consumed++ }
+        assertThat(consumed).isEqualTo(2)
+        assertThat(prepared).isEqualTo(1)
+        assertThat(writes).hasSize(1)
+    }
+
 }

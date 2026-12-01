@@ -11,6 +11,7 @@
 #include <pthread.h>
 #include <sstream>
 #include <string>
+#include <unistd.h>
 
 #include "android/log.h"
 #include "backtrace-handler.h"
@@ -48,12 +49,13 @@ void unlockMutex() {
 #endif
 
 std::string serialize_crash_report(int signum, uint64_t timestamp, const char* signal_name, const char* error_message, const char* error_stacktrace) {
-    static const char* json_formatter = R"({"signal":%s,"timestamp":%s,"time_since_app_start_ms":%s,"signal_name":"%s","message":"%s","stacktrace":"%s"})";
+    static const char* json_formatter = R"({"signal":%s,"timestamp":%s,"time_since_app_start_ms":%s,"process_id":%s,"signal_name":"%s","message":"%s","stacktrace":"%s"})";
     const uint64_t time_since_app_start = timestamp - global_app_start_time_millis;
     std::string serialized_log = stringutils::format(json_formatter,
                                                      std::to_string(signum).c_str(),
                                                      std::to_string(timestamp).c_str(),
                                                      std::to_string(time_since_app_start).c_str(),
+                                                     std::to_string(getpid()).c_str(),
                                                      signal_name,
                                                      error_message,
                                                      error_stacktrace);

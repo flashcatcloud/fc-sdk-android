@@ -2334,4 +2334,67 @@ internal class DatadogLateCrashReporterTest {
         NULL,
         WRONG_TYPE
     }
+    @Test
+    fun `M old fully sampled crash preserves sample provenance`(@Forgery original: ViewEvent) {
+        val timestamp = 1_700_000_000_000L
+        val view = original.copy(
+            date = timestamp - 1000 + fakeDatadogContext.time.serverTimeOffsetMs,
+            session = original.session.copy(sampledForError = false),
+            view = original.view.copy(name = "Checkout", url = "/checkout", timeSpent = 0, crash = ViewEvent.Crash(0)),
+            dd = original.dd.copy(configuration = ViewEvent.Configuration(sessionSampleRate = 100f))
+        )
+        val json = view.toJson().asJsonObject
+        whenever(mockRumEventDeserializer.deserialize(json)) doReturn view
+        val event = ndkCrash(timestamp, json, timeSinceAppStartMs = 5000L)
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn timestamp + TimeUnit.HOURS.toMillis(24)
+        testedHandler.handleNdkCrashEvent(event, mockRumWriter)
+        val captured = argumentCaptor<Any>()
+        verify(mockRumWriter, times(2)).write(any(), captured.capture(), eq(EventType.CRASH))
+        val sent = captured.allValues.filterIsInstance<ViewEvent>().single()
+        val error = captured.allValues.filterIsInstance<ErrorEvent>().single()
+        org.assertj.core.api.SoftAssertions.assertSoftly { softly ->
+            softly.assertThat(sent.session.sampledForError).isFalse()
+            softly.assertThat(sent.view.name).isEqualTo("Checkout")
+            softly.assertThat(sent.dd.configuration?.sessionSampleRate).isEqualTo(100f)
+            softly.assertThat(error.dd.configuration?.sessionSampleRate).isEqualTo(100f)
+            softly.assertThat(error.view.name).isEqualTo("Checkout")
+            softly.assertThat(error.session.id).isEqualTo(sent.session.id)
+            softly.assertThat(sent.date).isEqualTo(
+                timestamp + TimeUnit.HOURS.toMillis(24) + fakeDatadogContext.time.serverTimeOffsetMs
+            )
+        }
+    }
+    @Test
+    fun `M malformed NDK delivery should acknowledge terminal rejection`() {
+        var ack = 0
+        testedHandler.handleNdkCrashEvent(mapOf("timestamp" to 1L, "onConsumed" to { ack++ }), mockRumWriter)
+        assertThat(ack).isEqualTo(1)
+    }
+
+    @Test
+    fun `M preserve NDK delivery W RUM is temporarily unavailable`() {
+        var consumed = 0
+        val event = ndkCrash(1_700_000_000_000L, null) + mapOf("onConsumed" to { consumed++ })
+        whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn null
+        testedHandler.handleNdkCrashEvent(event, mockRumWriter)
+        assertThat(consumed).isZero()
+        whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn mockRumFeatureScope
+        fakeNewSession = DatadogLateCrashReporter.CrashSession("draw", "app", 100f, false)
+        testedHandler.handleNdkCrashEvent(event, mockRumWriter)
+        assertThat(consumed).isEqualTo(1)
+    }
+
+    @Test
+    fun `M distinguish native crashes by the crashed process ID`() {
+        fakeNewSession = DatadogLateCrashReporter.CrashSession("draw", "app", 0f, true)
+        val event = ndkCrash(1_700_000_000_000L, null)
+        listOf(1001L, 1002L, 1001L).forEach { pid ->
+            testedHandler.handleNdkCrashEvent(event + mapOf("processId" to pid), mockRumWriter)
+        }
+        val captured = argumentCaptor<Any>()
+        verify(mockRumWriter, times(6)).write(any(), captured.capture(), eq(EventType.CRASH))
+        val ids = captured.allValues.filterIsInstance<ErrorEvent>().map { it.error.id }
+        assertThat(ids[0]).isNotEqualTo(ids[1]).isEqualTo(ids[2])
+    }
+
 }

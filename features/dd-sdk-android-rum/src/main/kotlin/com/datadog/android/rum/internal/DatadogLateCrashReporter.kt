@@ -105,6 +105,8 @@ internal class DatadogLateCrashReporter(
                 InternalLogger.Target.USER,
                 { NDK_CRASH_EVENT_MISSING_MANDATORY_FIELDS }
             )
+            // Missing required data is terminal; unlike an unavailable RUM feature it cannot recover.
+            consumed()
             return
         }
 
@@ -304,7 +306,8 @@ internal class DatadogLateCrashReporter(
         val standalone = isNewSession || old
         val originalTime = crashedAtMs
         val date = if (old) sdkCore.timeProvider.getDeviceTimestampMillis() + serverOffsetMs else errorEvent.date
-        val supplemental = lastViewEvent.isOnlyKnownHere || old
+        // Age changes delivery identity and time, not the original sampling decision.
+        val supplemental = lastViewEvent.isOnlyKnownHere
         val sessionId = if (needsSessionId || old) derivedId(identity, "session") else lastViewEvent.session.id
         val viewId = if (standalone) derivedId(identity, "view") else lastViewEvent.view.id
         val counted = old && !isNewSession && (lastViewEvent.view.crash?.count ?: 0) > 0
@@ -313,8 +316,7 @@ internal class DatadogLateCrashReporter(
                 date = date,
                 session = lastViewEvent.session.copy(
                     id = sessionId,
-                    isActive = false,
-                    sampledForError = supplemental.takeIf { it }
+                    isActive = false
                 ),
                 view = lastViewEvent.view.copy(
                     id = viewId,

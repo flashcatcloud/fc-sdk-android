@@ -229,7 +229,8 @@ internal class DatadogNdkCrashHandler(
                     "stacktrace" to ndkCrashLog.stacktrace,
                     "message" to errorLogMessage,
                     "lastViewEvent" to lastViewEvent
-                ) + (consumed?.let { mapOf("onConsumed" to it) } ?: emptyMap()) + beacon?.takeIf { it.belongsTo(ndkCrashLog) }?.let {
+                ) + (ndkCrashLog.processId?.let { mapOf("processId" to it) } ?: emptyMap()) +
+                    (consumed?.let { mapOf("onConsumed" to it) } ?: emptyMap()) + beacon?.takeIf { it.belongsTo(ndkCrashLog) }?.let {
                     mapOf(
                         "crashId" to it.crashId,
                         "beaconStatus" to it.status,

@@ -40,9 +40,7 @@ internal class LateCrashQueue(
             return@enqueue
         }
         read { records ->
-            if (records == null) {
-                finish()
-            } else if (records.size() == 0) {
+            if (records.size() == 0) {
                 clear()
                 finish()
             } else {
@@ -77,11 +75,7 @@ internal class LateCrashQueue(
             finish()
         } else {
             read { records ->
-                if (records == null) {
-                    finish()
-                } else {
-                    submit(records, id, prepare, crashedAtMs, serverOffsetMs, consumed)
-                }
+                submit(records, id, prepare, crashedAtMs, serverOffsetMs, consumed)
             }
         }
     }
@@ -194,22 +188,20 @@ internal class LateCrashQueue(
         }
     }
 
-    private fun read(callback: (JsonObject?) -> Unit) {
+    private fun read(callback: (JsonObject) -> Unit) {
         // Alternating generations keep the last valid snapshot if a process dies mid-write.
         readSlot("$key.0") { first, firstFailed ->
             readSlot("$key.1") { second, secondFailed ->
                 val latest = listOfNotNull(first?.takeUnless { firstFailed }, second?.takeUnless { secondFailed }).maxByOrNull { it.versionCode }
-                if (latest == null && (firstFailed || secondFailed)) {
-                    callback(null)
-                } else {
-                    revision = latest?.versionCode ?: 0
-                    val records = latest?.data ?: JsonObject()
-                    val expired = records.entrySet().filter {
-                        now() - it.value.asJsonObject.get("created").asLong > RETENTION_MS
-                    }.map { it.key }
-                    expired.forEach(records::remove)
-                    callback(records)
-                }
+                // A torn first write (or unreadable encryption) has no fallback generation.
+                // Start a new journal so retained sources and future incidents can be retried.
+                revision = latest?.versionCode ?: 0
+                val records = latest?.data ?: JsonObject()
+                val expired = records.entrySet().filter {
+                    now() - it.value.asJsonObject.get("created").asLong > RETENTION_MS
+                }.map { it.key }
+                expired.forEach(records::remove)
+                callback(records)
             }
         }
     }
