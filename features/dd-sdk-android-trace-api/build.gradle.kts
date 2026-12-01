@@ -12,6 +12,7 @@ import com.datadog.gradle.config.javadocConfig
 import com.datadog.gradle.config.junitConfig
 import com.datadog.gradle.config.kotlinConfig
 import com.datadog.gradle.config.publishingConfig
+import org.gradle.api.publish.tasks.GenerateModuleMetadata
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -66,4 +67,10 @@ dependencyUpdateConfig()
 publishingConfig(
     "Tracing engine API specification used for internal module communication."
 )
+// This module's release dependencies are fully represented by its Maven POM.
+// Omitting Gradle metadata and its signature/checksums saves four Central files:
+// 332 files per SDK release allows three releases within the 1,000-file monthly quota.
+tasks.withType<GenerateModuleMetadata>().configureEach {
+    enabled = false
+}
 detektCustomConfig()
