@@ -1809,13 +1809,14 @@ internal class RumSessionScopeTest {
                 RumRawEvent.StartView::class,
                 RumRawEvent.StartAction::class
             )
-        )
+        ).let { if (it is RumRawEvent.AddError) it.copy(isFatal = false) else it }
         val fakeNonInteractionEvent2 = forge.anyRumEvent(
             excluding = listOf(
                 RumRawEvent.StartView::class,
                 RumRawEvent.StartAction::class
             )
-        )
+        ).let { if (it is RumRawEvent.AddError) it.copy(isFatal = false) else it }
+        // Fatal errors can renew a session even when background tracking is disabled.
         testedScope.handleEvent(fakeNonInteractionEvent1, fakeDatadogContext, mockEventWriteScope, mockWriter)
         testedScope.handleEvent(fakeNonInteractionEvent2, fakeDatadogContext, mockEventWriteScope, mockWriter)
 
