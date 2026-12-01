@@ -1,5 +1,8 @@
 # Unreleased
 
+* [FIX] RUM: complete standalone startup-crash reports kept on error with a closed `ApplicationLaunch` view, crash/error counts, stable incident-derived IDs and a sample rate of zero. Reports older than 23 hours use the reporting time and preserve the original device timestamp in `crash.crashed_at_ms`. Persist native crash recovery envelopes and mapped late-crash batches until delivery is acknowledged; a failed view/error write is retried after restart without touching the running session or its last-view snapshot. The encrypted retry journal keeps at most eight incidents for seven days and is cleared when tracking consent is denied. The error mapper may drop a standalone on-error crash; regular live fatal errors keep their existing mapper contract.
+* [FIX] RUM: retain at most the latest 20 actions of each case-sensitive mapped `action.target.name` in the on-error buffer, shared by native and WebView events. The existing 60-second, 200-event and 64-KiB limits still apply; normally sampled events are unaffected.
+
 * [FEATURE] RUM: report active devices through a dedicated `/api/v2/rum/active` request, independent of session sampling and of the batched event upload. A beacon is sent on launch, on return to the foreground, when tracking consent is granted and when the user ID changes, at most once per device, user and app version (name and version code) per local day, including across app restarts. It is enabled by default; disable it with `RumConfiguration.Builder.setTrackActiveDevices(false)`. **Rollout note:** the backend must serve `/api/v2/rum/active`, and a gateway or proxy that matches only the regular event path must also forward this one.
 
 ---

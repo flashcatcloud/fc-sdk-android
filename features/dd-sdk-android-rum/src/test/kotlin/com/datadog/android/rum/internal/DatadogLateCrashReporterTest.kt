@@ -18,6 +18,8 @@ import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.RawBatchEvent
+import com.datadog.android.core.persistence.Serializer
+import com.datadog.android.rum.internal.domain.event.RumEventMeta
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.feature.event.ThreadDump
 import com.datadog.android.core.internal.persistence.Deserializer
@@ -56,6 +58,7 @@ import org.mockito.Mockito.mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doAnswer
@@ -125,6 +128,7 @@ internal class DatadogLateCrashReporterTest {
         fakeDatadogContext = fakeDatadogContext.copy(
             time = fakeDatadogContext.time.copy(serverTimeOffsetMs = forge.aLong(min = -60_000L, max = 60_000L))
         )
+        whenever(mockRumWriter.write(any(), any(), any())) doReturn true
         whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
         whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeCurrentTimeMs
         whenever(mockSdkCore.timeProvider) doReturn mockTimeProvider
@@ -388,7 +392,10 @@ internal class DatadogLateCrashReporterTest {
         // Given - the intake builds the session out of the first view it sees
         val mockRumDataWriter = mock<RumDataWriter>()
         val serializedError = RawBatchEvent(data = "crash".toByteArray())
-        whenever(mockRumDataWriter.serialize(any())) doReturn serializedError
+        whenever(mockRumDataWriter.serializeLateCrash(any<ErrorEvent>(), any())) doReturn serializedError
+        val serializedView = RawBatchEvent(data = "view".toByteArray())
+        whenever(mockRumDataWriter.serializeLateCrash(any<ViewEvent>(), any())) doReturn serializedView
+        whenever(mockRumDataWriter.writeSerialized(any(), any(), any())) doReturn true
         whenever(mockRumDataWriter.write(any(), any(), any())) doReturn true
         val fakeEvent =
             sessionKeptOnErrorNdkCrash(viewEvent, crashMessage, fakeSignalName, fakeStacktrace)
@@ -398,8 +405,9 @@ internal class DatadogLateCrashReporterTest {
 
         // Then
         inOrder(mockRumDataWriter) {
-            verify(mockRumDataWriter).serialize(any<ErrorEvent>())
-            verify(mockRumDataWriter).write(eq(mockEventBatchWriter), any<ViewEvent>(), eq(EventType.CRASH))
+            verify(mockRumDataWriter).serializeLateCrash(any<ErrorEvent>(), eq(false))
+            verify(mockRumDataWriter).serializeLateCrash(any<ViewEvent>(), eq(false))
+            verify(mockRumDataWriter).writeSerialized(mockEventBatchWriter, serializedView, EventType.CRASH)
             verify(mockRumDataWriter).writeSerialized(mockEventBatchWriter, serializedError, EventType.CRASH)
         }
     }
@@ -956,8 +964,8 @@ internal class DatadogLateCrashReporterTest {
         verify(mockRumFeatureScope).withWriteContext(eq(setOf(Feature.RUM_FEATURE_NAME)), any())
         argumentCaptor<Any> {
             inOrder(mockSdkCore, mockRumWriter) {
-                verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
                 verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+                verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
             }
 
             ErrorEventAssert.assertThat(firstValue as ErrorEvent)
@@ -1049,8 +1057,8 @@ internal class DatadogLateCrashReporterTest {
         verify(mockRumFeatureScope).withWriteContext(eq(setOf(Feature.RUM_FEATURE_NAME)), any())
         argumentCaptor<Any> {
             inOrder(mockSdkCore, mockRumWriter) {
-                verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
                 verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+                verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
             }
 
             ErrorEventAssert.assertThat(firstValue as ErrorEvent)
@@ -1174,8 +1182,8 @@ internal class DatadogLateCrashReporterTest {
         verify(mockRumFeatureScope).withWriteContext(eq(setOf(Feature.RUM_FEATURE_NAME)), any())
         argumentCaptor<Any> {
             inOrder(mockSdkCore, mockRumWriter) {
-                verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
                 verify(mockRumWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+                verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
             }
 
             ErrorEventAssert.assertThat(firstValue as ErrorEvent)
@@ -1759,7 +1767,10 @@ internal class DatadogLateCrashReporterTest {
         // first, as the intake builds the session out of it
         val mockRumDataWriter = mock<RumDataWriter>()
         val serializedError = RawBatchEvent(data = "crash".toByteArray())
-        whenever(mockRumDataWriter.serialize(any())) doReturn serializedError
+        whenever(mockRumDataWriter.serializeLateCrash(any<ErrorEvent>(), any())) doReturn serializedError
+        val serializedView = RawBatchEvent(data = "view".toByteArray())
+        whenever(mockRumDataWriter.serializeLateCrash(any<ViewEvent>(), any())) doReturn serializedView
+        whenever(mockRumDataWriter.writeSerialized(any(), any(), any())) doReturn true
         whenever(mockRumDataWriter.write(any(), any(), any())) doReturn true
         val drawn = DatadogLateCrashReporter.CrashSession("withheld-session", fakeApplicationId, 0f, true)
         val marker = trackedMarker(drawn, date = fakeTimestamp - 1_000)
@@ -1775,8 +1786,9 @@ internal class DatadogLateCrashReporterTest {
         val errorCaptor = argumentCaptor<ErrorEvent>()
         val viewCaptor = argumentCaptor<ViewEvent>()
         inOrder(mockRumDataWriter) {
-            verify(mockRumDataWriter).serialize(errorCaptor.capture())
-            verify(mockRumDataWriter).write(eq(mockEventBatchWriter), viewCaptor.capture(), eq(EventType.CRASH))
+            verify(mockRumDataWriter).serializeLateCrash(errorCaptor.capture(), eq(true))
+            verify(mockRumDataWriter).serializeLateCrash(viewCaptor.capture(), eq(false))
+            verify(mockRumDataWriter).writeSerialized(mockEventBatchWriter, serializedView, EventType.CRASH)
             verify(mockRumDataWriter).writeSerialized(mockEventBatchWriter, serializedError, EventType.CRASH)
         }
         val view = viewCaptor.firstValue
@@ -1808,7 +1820,7 @@ internal class DatadogLateCrashReporterTest {
         assertThat(drawCount).isEqualTo(1)
         argumentCaptor<Any> {
             verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
-            assertThat(allValues.filterIsInstance<ViewEvent>().single().session.id).isEqualTo(DRAWN_SESSION_ID)
+            assertThat(allValues.filterIsInstance<ViewEvent>().single().session.id).isNotEqualTo(DRAWN_SESSION_ID)
         }
     }
 
@@ -1834,7 +1846,7 @@ internal class DatadogLateCrashReporterTest {
         assertThat(drawCount).isEqualTo(1)
         argumentCaptor<Any> {
             verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
-            assertThat(allValues.filterIsInstance<ViewEvent>().single().session.id).isEqualTo(DRAWN_SESSION_ID)
+            assertThat(allValues.filterIsInstance<ViewEvent>().single().session.id).isNotEqualTo(DRAWN_SESSION_ID)
         }
     }
 
@@ -1858,7 +1870,7 @@ internal class DatadogLateCrashReporterTest {
         assertThat(drawCount).isEqualTo(1)
         argumentCaptor<Any> {
             verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
-            assertThat(allValues.filterIsInstance<ViewEvent>().single().session.id).isEqualTo(DRAWN_SESSION_ID)
+            assertThat(allValues.filterIsInstance<ViewEvent>().single().session.id).isNotEqualTo(DRAWN_SESSION_ID)
         }
     }
 
@@ -1884,7 +1896,7 @@ internal class DatadogLateCrashReporterTest {
         assertThat(drawCount).isEqualTo(1)
         argumentCaptor<Any> {
             verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
-            assertThat(allValues.filterIsInstance<ViewEvent>().single().session.id).isEqualTo(DRAWN_SESSION_ID)
+            assertThat(allValues.filterIsInstance<ViewEvent>().single().session.id).isNotEqualTo(DRAWN_SESSION_ID)
         }
     }
 
@@ -1981,8 +1993,8 @@ internal class DatadogLateCrashReporterTest {
         // Then
         argumentCaptor<Any> {
             inOrder(mockSdkCore, mockRumWriter) {
-                verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
                 verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+                verify(mockSdkCore).writeLastFatalAnrSent(fakeTimestamp)
             }
             val error = firstValue as ErrorEvent
             val view = secondValue as ViewEvent
@@ -2196,18 +2208,82 @@ internal class DatadogLateCrashReporterTest {
         }
     }
 
+    @Test
+    fun `M give a standalone crash stable identities and complete launch counts`() {
+        fakeNewSession = DatadogLateCrashReporter.CrashSession("random-draw", "app", 0f, true)
+        val event = ndkCrash(1_700_000_000_000L, null)
+        testedHandler.handleNdkCrashEvent(event, mockRumWriter)
+        fakeNewSession = fakeNewSession!!.copy(id = "another-draw")
+        testedHandler.handleNdkCrashEvent(event, mockRumWriter)
+        val capture = argumentCaptor<Any>()
+        verify(mockRumWriter, times(4)).write(any(), capture.capture(), eq(EventType.CRASH))
+        val errors = capture.allValues.filterIsInstance<ErrorEvent>()
+        val views = capture.allValues.filterIsInstance<ViewEvent>()
+        assertThat(errors.map { it.error.id }.distinct()).hasSize(1)
+        assertThat(views.map { it.session.id }.distinct()).hasSize(1)
+        assertThat(views.map { it.view.id }.distinct()).hasSize(1)
+        assertThat(views.first().view.url).isEqualTo("ApplicationLaunch")
+        assertThat(views.first().view.timeSpent).isZero()
+        assertThat(views.first().view.error.count).isEqualTo(1)
+        assertThat(views.first().view.crash?.count).isEqualTo(1)
+        assertThat(views.first().session.sampledForError).isTrue()
+    }
+
+    @Test
+    fun `M redate old crash and preserve original timestamp without changing live view`() {
+        fakeNewSession = DatadogLateCrashReporter.CrashSession("draw", "app", 0f, true)
+        val timestamp = 1_700_000_000_000L
+        val event = ndkCrash(timestamp, null)
+        val now = timestamp + TimeUnit.HOURS.toMillis(24)
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn now
+        whenever(mockEventBatchWriter.write(any(), anyOrNull(), any())) doReturn true
+        val serializer = object : Serializer<Any> {
+            override fun serialize(model: Any): String = when (model) {
+                is ViewEvent -> model.toJson().toString()
+                is ErrorEvent -> model.toJson().toString()
+                else -> error("unexpected event")
+            }
+        }
+        val writer = RumDataWriter(serializer, object : Serializer<RumEventMeta> {
+            override fun serialize(model: RumEventMeta): String = "{}"
+        }, mockSdkCore)
+        testedHandler.handleNdkCrashEvent(event, writer)
+        val captured = argumentCaptor<RawBatchEvent>()
+        verify(mockEventBatchWriter, times(2)).write(captured.capture(), anyOrNull(), eq(EventType.CRASH))
+        val view = JsonParser.parseString(String(captured.firstValue.data)).asJsonObject
+        val error = JsonParser.parseString(String(captured.secondValue.data)).asJsonObject
+        assertThat(view.get("type").asString).isEqualTo("view")
+        assertThat(error.getAsJsonObject("crash").get("crashed_at_ms").asLong).isEqualTo(timestamp)
+        assertThat(error.get("date").asLong).isEqualTo(now + fakeDatadogContext.time.serverTimeOffsetMs)
+        verify(mockSdkCore, never()).writeLastViewEvent(any())
+    }
+
+    @Test
+    fun `M not acknowledge failed ANR writes`(forge: Forge) {
+        fakeNewSession = DatadogLateCrashReporter.CrashSession("draw", "app", 0f, true)
+        whenever(mockAndroidTraceParser.parse(any())) doReturn forge.anrCrashThreadDump()
+        whenever(mockRumWriter.write(any(), any(), any())) doReturn false
+        val exit = anrExitInfo(1_700_000_000_000L, ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND)
+        testedHandler.handleAnrCrash(exit, null, null, true, mockRumWriter)
+        verify(mockSdkCore, never()).writeLastFatalAnrSent(any())
+    }
+
     private fun ndkCrash(
         timestamp: Long,
         lastViewEvent: JsonObject?,
         timeSinceAppStartMs: Long? = null
-    ): Map<String, Any?> = mapOf(
+    ): Map<String, Any?> {
+        // These fixtures test ownership, with a freshly recovered crash. Age has dedicated tests.
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn timestamp
+        return mapOf(
         "timestamp" to timestamp,
         "timeSinceAppStartMs" to timeSinceAppStartMs,
         "signalName" to "SIGSEGV",
         "stacktrace" to "stack",
         "message" to "NDK crash detected with signal: SIGSEGV",
         "lastViewEvent" to lastViewEvent
-    )
+        )
+    }
 
     /** The date of a view, on the device clock crashes are dated by: a view's date is server time. */
     private fun ViewEvent.deviceDate(): Long = date - fakeDatadogContext.time.serverTimeOffsetMs
@@ -2223,6 +2299,7 @@ internal class DatadogLateCrashReporterTest {
 
     private fun anrExitInfo(timestamp: Long, importance: Int): ApplicationExitInfo =
         mock<ApplicationExitInfo>().apply {
+            whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn timestamp
             whenever(traceInputStream) doReturn mock()
             whenever(this.timestamp) doReturn timestamp
             whenever(this.importance) doReturn importance

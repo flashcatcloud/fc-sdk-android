@@ -31,7 +31,8 @@ internal data class RumEventMapper(
     val vitalOperationStepEventMapper: EventMapper<VitalOperationStepEvent> = NoOpEventMapper(),
     val vitalAppLaunchEventMapper: EventMapper<VitalAppLaunchEvent> = NoOpEventMapper(),
     val telemetryConfigurationMapper: EventMapper<TelemetryConfigurationEvent> = NoOpEventMapper(),
-    private val internalLogger: InternalLogger
+    private val internalLogger: InternalLogger,
+    private val allowDroppingCrash: Boolean = false
 ) : EventMapper<Any> {
 
     override fun map(event: Any): Any? {
@@ -46,7 +47,7 @@ internal data class RumEventMapper(
             is ActionEvent -> actionEventMapper.map(event)
             is ErrorEvent -> {
                 // Don't allow the error event to be dropped if it's a crash
-                if (event.error.isCrash == true) {
+                if (event.error.isCrash == true && !allowDroppingCrash) {
                     val mappedEvent = errorEventMapper.map(event)
                     if (mappedEvent == null) {
                         internalLogger.log(

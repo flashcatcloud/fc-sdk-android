@@ -6,6 +6,7 @@
 
 package com.datadog.android.ndk.internal
 
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
@@ -117,6 +118,45 @@ internal class DatadogNdkCrashHandlerTest {
     }
 
     // region prepareData
+
+    @Test
+    fun `M retain native crash across restart until RUM acknowledges delivery`() {
+        whenever(mockExecutorService.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
+        whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn mockRumFeatureScope
+        val view = JsonObject().apply { addProperty("previous-run", true) }
+        whenever(mockLastRumViewEventProvider.invoke()) doReturn view
+        whenever(mockNdkCrashLogDeserializer.deserialize(any())) doReturn fakeNdkCrashLog
+        fakeNdkCacheDir.mkdirs()
+        File(fakeNdkCacheDir, DatadogNdkCrashHandler.CRASH_DATA_FILE_NAME).writeText(fakeNdkCrashLog.toJson())
+        testedHandler.prepareData()
+        assertThat(fakeNdkCacheDir).isEmptyDirectory
+        testedHandler.handleNdkCrash(mockSdkCore)
+        val restarted = DatadogNdkCrashHandler(tempDir, mockExecutorService, mockNdkCrashLogDeserializer,
+            mockInternalLogger, { null })
+        restarted.prepareData()
+        restarted.handleNdkCrash(mockSdkCore)
+        val events = argumentCaptor<Map<String, Any?>>()
+        verify(mockRumFeatureScope, org.mockito.kotlin.times(2)).sendEvent(events.capture())
+        assertThat(events.allValues.map { it["lastViewEvent"] }).containsExactly(view, view)
+        assertThat(events.allValues.map { it["timestamp"] }).containsExactly(fakeNdkCrashLog.timestamp, fakeNdkCrashLog.timestamp)
+        @Suppress("UNCHECKED_CAST")
+        val acknowledge = events.lastValue["onConsumed"] as () -> Unit
+        acknowledge()
+        assertThat(File(tempDir, "ndk-crash-delivery")).isEmptyDirectory
+    }
+
+    @Test
+    fun `M erase retained native crashes W consent withdrawn`() {
+        whenever(mockExecutorService.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
+        whenever(mockNdkCrashLogDeserializer.deserialize(any())) doReturn fakeNdkCrashLog
+        fakeNdkCacheDir.mkdirs()
+        File(fakeNdkCacheDir, DatadogNdkCrashHandler.CRASH_DATA_FILE_NAME).writeText(fakeNdkCrashLog.toJson())
+        testedHandler.prepareData()
+        testedHandler.onConsentUpdated(TrackingConsent.GRANTED, TrackingConsent.NOT_GRANTED)
+        testedHandler.handleNdkCrash(mockSdkCore)
+        assertThat(File(tempDir, "ndk-crash-delivery")).doesNotExist()
+        verifyNoInteractions(mockSdkCore)
+    }
 
     @Test
     fun `M read crash data W prepareData()`(

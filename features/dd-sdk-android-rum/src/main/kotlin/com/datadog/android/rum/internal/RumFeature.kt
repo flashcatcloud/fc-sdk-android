@@ -29,6 +29,7 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.DataWriter
+import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.FeatureStorageConfiguration
 import com.datadog.android.api.storage.NoOpDataWriter
@@ -56,6 +57,7 @@ import com.datadog.android.rum.configuration.SlowFramesConfiguration
 import com.datadog.android.rum.configuration.VitalsUpdateFrequency
 import com.datadog.android.rum.internal.active.ActiveBeaconController
 import com.datadog.android.rum.internal.anr.ANRDetectorRunnable
+import com.datadog.android.rum.internal.crash.LateCrashQueue
 import com.datadog.android.rum.internal.crash.CrashBeacon
 import com.datadog.android.rum.internal.crash.JvmCrashPersistence
 import com.datadog.android.rum.internal.crash.JvmCrashPersistence.Companion.withSampledForErrorOf
@@ -648,6 +650,7 @@ internal class RumFeature(
             )
         }
         if (newConsent != TrackingConsent.NOT_GRANTED) return
+        crashQueue?.clear()
         withheldEvents?.let { writer -> withRumWriteScope { writer.dropHeldForConsent() } }
     }
 
@@ -693,7 +696,16 @@ internal class RumFeature(
             ),
             eventMetaSerializer = RumEventMetaSerializer(),
             sdkCore = sdkCore,
-            onCrashWritten = jvmCrashPersistence::onWritten
+            onCrashWritten = jvmCrashPersistence::onWritten,
+            lateCrashSerializer = MapperSerializer(
+                RumEventMapper(
+                    viewEventMapper = configuration.viewEventMapper,
+                    errorEventMapper = configuration.errorEventMapper,
+                    internalLogger = sdkCore.internalLogger,
+                    allowDroppingCrash = true
+                ),
+                RumEventSerializer(sdkCore.internalLogger)
+            )
         )
     }
 
@@ -890,6 +902,39 @@ internal class RumFeature(
                 )
             else -> null
         }
+    }
+
+    private var crashQueue: LateCrashQueue? = null
+
+    @Synchronized
+    internal fun lateCrashQueue(): LateCrashQueue? {
+        crashQueue?.let { return it }
+        val core = sdkCore as InternalSdkCore
+        val scope = core.getFeature(Feature.RUM_FEATURE_NAME) ?: return null
+        val store = scope.dataStore ?: return null
+        val namespace = UUID.nameUUIDFromBytes(
+            "$applicationId:${currentProcessName()}".toByteArray(Charsets.UTF_8)
+        )
+        return LateCrashQueue(
+            store, "late-crashes-$namespace",
+            canWrite = { core.trackingConsent != TrackingConsent.NOT_GRANTED },
+            now = { core.timeProvider.getDeviceTimestampMillis() },
+            write = { events, completed ->
+                scope.withWriteContext { _, writeScope ->
+                    writeScope { batch ->
+                        val writer = dataWriter as? RumDataWriter
+                        val success = core.trackingConsent != TrackingConsent.NOT_GRANTED && writer != null && events.all {
+                            writer.writeSerialized(batch, it, EventType.CRASH)
+                        }
+                        completed(success)
+                    }
+                }
+            }
+        ).also { crashQueue = it }
+    }
+
+    internal fun resumeLateCrashes() {
+        lateCrashQueue()?.resume()
     }
 
     /**

@@ -35,6 +35,8 @@ import com.datadog.android.rum.internal.utils.buildDDTagsString
 import com.datadog.android.rum.internal.utils.hasUserData
 import com.datadog.android.rum.model.ErrorEvent
 import com.datadog.android.rum.model.ViewEvent
+import com.google.gson.JsonArray
+import com.google.gson.JsonParser
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import java.io.IOException
@@ -85,7 +87,11 @@ internal class DatadogLateCrashReporter(
         val lastSlot = readSlot(event["lastViewEvent"] as? JsonObject)
         // FLASHCAT FORK - present when the crash sent a crash beacon: the report is counted under the
         // beacon's id, with its outcome.
-        val crashId = event["crashId"] as? String
+        val crashId = event["crashId"] as? String ?: incidentId(
+            sourceType ?: "ndk", timestamp, event["processId"], signalName, errorLogMessage, stacktrace
+        )
+        @Suppress("UNCHECKED_CAST")
+        val consumed = event["onConsumed"] as? (() -> Unit) ?: {}
         val beacon = (event["beaconStatus"] as? String)?.let {
             ErrorEvent.Beacon(status = it, duration = event["beaconDuration"] as? Long)
         }
@@ -107,7 +113,10 @@ internal class DatadogLateCrashReporter(
 
         rumFeature.withWriteContext { datadogContext, writeScope ->
             val target = resolveTarget(lastSlot, timestamp, runStartedAt, datadogContext.time.serverTimeOffsetMs)
-            if (target == CrashTarget.NotReported) return@withWriteContext
+            if (target == CrashTarget.NotReported) {
+                consumed()
+                return@withWriteContext
+            }
             val lastViewEvent = (target as? CrashTarget.LastView)?.view
                 // No foreground state is persisted with a native crash: one with no view to attach
                 // to is taken as a crash during the application launch.
@@ -118,7 +127,10 @@ internal class DatadogLateCrashReporter(
                     crashDate ?: (timestamp + datadogContext.time.serverTimeOffsetMs),
                     inForeground = true
                 )
-                ?: return@withWriteContext
+                ?: run {
+                    consumed()
+                    return@withWriteContext
+                }
             val toSendErrorEvent = resolveErrorEventFromViewEvent(
                 datadogContext,
                 ErrorEvent.SourceType.tryFromSource(sourceType),
@@ -131,17 +143,16 @@ internal class DatadogLateCrashReporter(
                 null,
                 lastViewEvent
             ).let { errorEvent ->
-                if (crashId == null) {
-                    errorEvent
-                } else {
-                    errorEvent.copy(
-                        date = crashDate ?: errorEvent.date,
-                        error = errorEvent.error.copy(id = crashId, beacon = beacon)
-                    )
-                }
+                errorEvent.copy(
+                    date = crashDate ?: errorEvent.date,
+                    error = errorEvent.error.copy(id = crashId, beacon = beacon)
+                )
             }
             writeScope {
-                writeCrash(it, rumWriter, toSendErrorEvent, lastViewEvent, target !is CrashTarget.LastView)
+                writeCrash(
+                    it, rumWriter, toSendErrorEvent, lastViewEvent, target !is CrashTarget.LastView,
+                    target == CrashTarget.NewSession, timestamp, datadogContext.time.serverTimeOffsetMs, consumed
+                )
             }
         }
     }
@@ -239,12 +250,17 @@ internal class DatadogLateCrashReporter(
                 ANRException::class.java.canonicalName.orEmpty(),
                 threadDumps,
                 lastViewEvent
-            )
+            ).let { error ->
+                error.copy(error = error.error.copy(id = incidentId(
+                    "anr", anrExitInfo.timestamp, anrExitInfo.pid, anrExitInfo.processName,
+                    error.error.message, error.error.stack
+                )))
+            }
             writeScope {
-                // mark it before creating RUM events, so that we don't handle it again if code crashed after
-                // RUM events are written
-                sdkCore.writeLastFatalAnrSent(anrExitInfo.timestamp)
-                writeCrash(it, rumWriter, toSendErrorEvent, lastViewEvent, target !is CrashTarget.LastView)
+                writeCrash(
+                    it, rumWriter, toSendErrorEvent, lastViewEvent, target !is CrashTarget.LastView,
+                    target == CrashTarget.NewSession, anrExitInfo.timestamp, serverTimeOffsetMs
+                ) { sdkCore.writeLastFatalAnrSent(anrExitInfo.timestamp) }
             }
         }
     }
@@ -277,20 +293,96 @@ internal class DatadogLateCrashReporter(
         rumWriter: DataWriter<Any>,
         errorEvent: ErrorEvent,
         lastViewEvent: ViewEvent,
-        isNewSession: Boolean
+        isNewSession: Boolean,
+        needsSessionId: Boolean = false,
+        crashedAtMs: Long,
+        serverOffsetMs: Long,
+        consumed: () -> Unit = {}
     ) {
-        val rumDataWriter = rumWriter as? RumDataWriter
-        if (lastViewEvent.isOnlyKnownHere && rumDataWriter != null) {
-            val serializedError = rumDataWriter.serialize(errorEvent) ?: return
-            if (!rumDataWriter.write(writer, updateViewEvent(lastViewEvent), EventType.CRASH)) return
-            rumDataWriter.writeSerialized(writer, serializedError, EventType.CRASH)
+        val identity = checkNotNull(errorEvent.error.id)
+        val old = sdkCore.timeProvider.getDeviceTimestampMillis() - crashedAtMs > MAX_EVENT_AGE_MS
+        val standalone = isNewSession || old
+        val originalTime = crashedAtMs
+        val date = if (old) sdkCore.timeProvider.getDeviceTimestampMillis() + serverOffsetMs else errorEvent.date
+        val supplemental = lastViewEvent.isOnlyKnownHere || old
+        val sessionId = if (needsSessionId || old) derivedId(identity, "session") else lastViewEvent.session.id
+        val viewId = if (standalone) derivedId(identity, "view") else lastViewEvent.view.id
+        val counted = old && !isNewSession && (lastViewEvent.view.crash?.count ?: 0) > 0
+        val view = if (standalone) {
+            lastViewEvent.copy(
+                date = date,
+                session = lastViewEvent.session.copy(id = sessionId, sampledForError = supplemental.takeIf { it }),
+                view = lastViewEvent.view.copy(
+                    id = viewId,
+                    name = if (supplemental) "ApplicationLaunch" else lastViewEvent.view.name,
+                    url = if (supplemental) "ApplicationLaunch" else lastViewEvent.view.url,
+                    timeSpent = 0,
+                    isActive = false,
+                    action = ViewEvent.Action(0),
+                    resource = ViewEvent.Resource(0),
+                    crash = ViewEvent.Crash(if (counted) 0 else 1),
+                    error = ViewEvent.Error(if (counted) 0 else 1)
+                ),
+                dd = lastViewEvent.dd.copy(
+                    documentVersion = 1,
+                    configuration = if (supplemental) ViewEvent.Configuration(sessionSampleRate = 0f)
+                    else lastViewEvent.dd.configuration
+                )
+            )
+        } else {
+            updateViewEvent(lastViewEvent)
+        }
+        val error = errorEvent.copy(
+            date = date,
+            session = errorEvent.session.copy(id = sessionId),
+            view = errorEvent.view.copy(id = viewId, name = view.view.name, url = view.view.url),
+            dd = errorEvent.dd.copy(configuration = if (supplemental) ErrorEvent.Configuration(sessionSampleRate = 0f)
+                else errorEvent.dd.configuration)
+        )
+        val includeView = standalone || lastViewEvent.isWithinSessionAvailability || lastViewEvent.isOnlyKnownHere
+        val dataWriter = rumWriter as? RumDataWriter
+        if (dataWriter == null) {
+            // Alternative writers keep the legacy event API, including its write acknowledgement.
+            val errorWritten = rumWriter.write(writer, error, EventType.CRASH)
+            val viewWritten = !includeView || rumWriter.write(writer, view, EventType.CRASH)
+            if (errorWritten && viewWritten) consumed()
             return
         }
-        rumWriter.write(writer, errorEvent, EventType.CRASH)
-        if (isNewSession || lastViewEvent.isWithinSessionAvailability || lastViewEvent.isOnlyKnownHere) {
-            rumWriter.write(writer, updateViewEvent(lastViewEvent), EventType.CRASH)
+        val prepare = {
+            val serializedError = dataWriter.serializeLateCrash(error, allowDropping = standalone && supplemental)
+            if (serializedError == null) {
+                null
+            } else {
+                val payload = if (old) {
+                    val json = JsonParser.parseString(String(serializedError.data, Charsets.UTF_8)).asJsonObject
+                    json.add("crash", JsonObject().apply { addProperty("crashed_at_ms", originalTime) })
+                    serializedError.copy(data = json.toString().toByteArray(Charsets.UTF_8))
+                } else serializedError
+                val serializedView = if (includeView) dataWriter.serializeLateCrash(view) else null
+                listOfNotNull(serializedView, payload)
+            }
+        }
+        val queue = sdkCore.getFeature(Feature.RUM_FEATURE_NAME)?.unwrap<RumFeature>()?.lateCrashQueue()
+        if (queue != null) {
+            queue.submit(identity, prepare, crashedAtMs, serverOffsetMs, consumed)
+        } else {
+            val events = try {
+                prepare()
+            } catch (e: Exception) {
+                sdkCore.internalLogger.log(InternalLogger.Level.WARN, InternalLogger.Target.MAINTAINER,
+                    { "Unable to prepare late crash; keeping it for retry" }, e)
+                return
+            }
+            if (events == null || events.all { dataWriter.writeSerialized(writer, it, EventType.CRASH) }) consumed()
         }
     }
+
+    private fun incidentId(vararg parts: Any?): String {
+        val encoded = JsonArray().apply { parts.forEach { add(it?.toString()) } }
+        return UUID.nameUUIDFromBytes(encoded.toString().toByteArray(Charsets.UTF_8)).toString()
+    }
+
+    private fun derivedId(identity: String, kind: String): String = incidentId("flashcat-late-crash-v1", kind, identity)
 
     /**
      * FLASHCAT FORK - what the slot the last view is written to holds: the last view of the last
@@ -399,9 +491,8 @@ internal class DatadogLateCrashReporter(
     /**
      * FLASHCAT FORK - the one view a crash with no view to attach to is reported in, in [session]:
      * [RumViewManagerScope]'s "ApplicationLaunch" view in the foreground, its "Background" view in
-     * the background, starting at the crash. Late crashes are never retried (the NDK report is
-     * deleted once read, a fatal ANR is marked sent before it is written), so the view id is a
-     * plain random one. [date] is the crash's, on the server clock, as the error reports it.
+     * the background, starting at the crash. The temporary view identity is replaced with an
+     * incident-derived identity before journaling. [date] is on the server clock.
      */
     private fun newSessionView(
         session: CrashSession,
@@ -696,6 +787,8 @@ internal class DatadogLateCrashReporter(
         internal const val MISSING_ANR_TRACE = "Last known exit reason has no trace information" +
             " attached, cannot report fatal ANR."
         internal const val OPEN_ANR_TRACE_ERROR = "Cannot open trace for the last known exit reason."
+
+        internal val MAX_EVENT_AGE_MS = TimeUnit.HOURS.toMillis(23)
 
         internal val VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD = TimeUnit.HOURS.toMillis(4)
 

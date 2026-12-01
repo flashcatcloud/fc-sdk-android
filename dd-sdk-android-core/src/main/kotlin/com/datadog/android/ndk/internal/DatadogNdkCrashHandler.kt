@@ -15,6 +15,13 @@ import com.datadog.android.core.internal.persistence.file.existsSafe
 import com.datadog.android.core.internal.persistence.file.listFilesSafe
 import com.datadog.android.core.internal.persistence.file.readTextSafe
 import com.datadog.android.core.internal.utils.executeSafe
+import com.datadog.android.core.internal.persistence.file.FileReaderWriter
+import com.datadog.android.privacy.TrackingConsent
+import com.datadog.android.privacy.TrackingConsentProviderCallback
+import com.datadog.android.security.Encryption
+import com.google.gson.JsonParser
+import java.util.UUID
+import java.util.concurrent.TimeUnit
 import com.google.gson.JsonObject
 import java.io.File
 import java.util.Locale
@@ -27,8 +34,9 @@ internal class DatadogNdkCrashHandler(
     private val ndkCrashLogDeserializer: Deserializer<String, NdkCrashLog>,
     private val internalLogger: InternalLogger,
     private val lastRumViewEventProvider: () -> JsonObject?,
-    internal val nativeCrashSourceType: String = "ndk"
-) : NdkCrashHandler {
+    internal val nativeCrashSourceType: String = "ndk",
+    encryption: Encryption? = null
+) : NdkCrashHandler, TrackingConsentProviderCallback {
 
     internal val ndkCrashDataDirectory: File = getNdkGrantedDir(storageDir)
 
@@ -38,6 +46,21 @@ internal class DatadogNdkCrashHandler(
     // FLASHCAT FORK - the crash beacon of that crash, written beside it when the app turned beacons
     // on: the id the beacon counted the crash under, and what became of it.
     internal var lastCrashBeacon: CrashBeaconRecord? = null
+
+    private val deliveryDir = File(storageDir, "ndk-crash-delivery")
+    private val deliveryFiles = FileReaderWriter.create(internalLogger, encryption)
+    private val pendingDeliveries = mutableListOf<Pair<File, JsonObject>>()
+    @Volatile private var consentDenied = false
+
+    override fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
+        consentDenied = newConsent == TrackingConsent.NOT_GRANTED
+        if (consentDenied) dataPersistenceExecutorService.executeSafe("Clear pending native crashes", internalLogger) {
+            deliveryDir.deleteRecursively()
+            pendingDeliveries.clear()
+            clearCrashLog()
+            clearAllReferences()
+        }
+    }
 
     // region NdkCrashHandler
 
@@ -60,7 +83,8 @@ internal class DatadogNdkCrashHandler(
     @Suppress("NestedBlockDepth")
     @WorkerThread
     private fun readCrashData() {
-        if (!ndkCrashDataDirectory.existsSafe(internalLogger)) {
+        readPendingDeliveries()
+        if (consentDenied || !ndkCrashDataDirectory.existsSafe(internalLogger)) {
             return
         }
         try {
@@ -87,14 +111,66 @@ internal class DatadogNdkCrashHandler(
                 { ERROR_READ_NDK_DIR },
                 e
             )
-        } finally {
-            clearCrashLog()
         }
+        // Do not consume the original until its encrypted retry envelope is durable.
+        if (lastNdkCrashLog == null || retainCrashForDelivery()) clearCrashLog()
+    }
+
+    private fun readPendingDeliveries() {
+        if (consentDenied) return
+        deliveryDir.listFiles()?.filter { it.extension == "json" }?.forEach { file ->
+            try {
+                if (System.currentTimeMillis() - file.lastModified() > TimeUnit.DAYS.toMillis(7)) {
+                    file.delete()
+                } else {
+                    val bytes = deliveryFiles.readData(file)
+                    val record = JsonParser.parseString(String(bytes, Charsets.UTF_8)).asJsonObject
+                    pendingDeliveries.add(file to record)
+                }
+            } catch (e: Exception) {
+                internalLogger.log(InternalLogger.Level.WARN, InternalLogger.Target.MAINTAINER,
+                    { "Unable to read pending native crash" }, e)
+            }
+        }
+    }
+
+    private fun retainCrashForDelivery(): Boolean {
+        val crash = lastNdkCrashLog ?: return true
+        val id = UUID.nameUUIDFromBytes(crash.toJson().toByteArray(Charsets.UTF_8)).toString()
+        val target = File(deliveryDir, "$id.json")
+        if (pendingDeliveries.any { it.first == target }) return true
+        if (pendingDeliveries.size >= 8 || (!deliveryDir.exists() && !deliveryDir.mkdirs())) return false
+        val record = JsonObject().apply {
+            add("crash", JsonParser.parseString(crash.toJson()))
+            lastRumViewEvent?.let { add("view", it) }
+            lastCrashBeacon?.let { beacon ->
+                addProperty("beacon", "${beacon.crashId} ${beacon.status} ${beacon.durationMs} ${beacon.crashTimeMs} ${beacon.date}")
+            }
+        }
+        val temporary = File(deliveryDir, "$id.tmp")
+        if (!deliveryFiles.writeData(temporary, record.toString().toByteArray(Charsets.UTF_8), false)) return false
+        if (!temporary.renameTo(target)) return false
+        pendingDeliveries.add(target to record)
+        return true
     }
 
     @WorkerThread
     private fun checkAndHandleNdkCrashReport(sdkCore: FeatureSdkCore) {
-        if (lastNdkCrashLog != null) {
+        if (consentDenied) return
+        if (pendingDeliveries.isNotEmpty()) {
+            pendingDeliveries.toList().forEach { (file, record) ->
+                val crash = NdkCrashLog.fromJson(record.getAsJsonObject("crash").toString())
+                val beacon = record.get("beacon")?.asString?.let { CrashBeaconRecord.parse(it) }
+                sendCrashRumEvent(sdkCore, LOG_CRASH_MSG.format(Locale.US, crash.signalName), crash,
+                    record.getAsJsonObject("view"), beacon) {
+                    dataPersistenceExecutorService.executeSafe("Acknowledge native crash", internalLogger) {
+                        file.delete()
+                        pendingDeliveries.removeAll { it.first == file }
+                    }
+                }
+            }
+            clearAllReferences()
+        } else if (lastNdkCrashLog != null) {
             handleNdkCrashLog(
                 sdkCore,
                 lastNdkCrashLog,
@@ -137,7 +213,9 @@ internal class DatadogNdkCrashHandler(
         sdkCore: FeatureSdkCore,
         errorLogMessage: String,
         ndkCrashLog: NdkCrashLog,
-        lastViewEvent: JsonObject?
+        lastViewEvent: JsonObject?,
+        beacon: CrashBeaconRecord? = lastCrashBeacon,
+        consumed: (() -> Unit)? = null
     ) {
         val rumFeature = sdkCore.getFeature(Feature.RUM_FEATURE_NAME)
         if (rumFeature != null) {
@@ -151,7 +229,7 @@ internal class DatadogNdkCrashHandler(
                     "stacktrace" to ndkCrashLog.stacktrace,
                     "message" to errorLogMessage,
                     "lastViewEvent" to lastViewEvent
-                ) + lastCrashBeacon?.takeIf { it.belongsTo(ndkCrashLog) }?.let {
+                ) + (consumed?.let { mapOf("onConsumed" to it) } ?: emptyMap()) + beacon?.takeIf { it.belongsTo(ndkCrashLog) }?.let {
                     mapOf(
                         "crashId" to it.crashId,
                         "beaconStatus" to it.status,

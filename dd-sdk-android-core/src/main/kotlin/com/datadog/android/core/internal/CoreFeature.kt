@@ -463,8 +463,13 @@ internal class CoreFeature(
                 NdkCrashLogDeserializer(internalLogger),
                 internalLogger,
                 lastRumViewEventProvider = { lastViewEvent },
-                nativeCrashSourceType = nativeSourceType ?: "ndk"
-            )
+                nativeCrashSourceType = nativeSourceType ?: "ndk",
+                encryption = localDataEncryption
+            ).also {
+                val consent = trackingConsentProvider.getConsent()
+                it.onConsentUpdated(consent, consent)
+                trackingConsentProvider.registerCallback(it)
+            }
             ndkCrashHandler.prepareData()
         }
     }
