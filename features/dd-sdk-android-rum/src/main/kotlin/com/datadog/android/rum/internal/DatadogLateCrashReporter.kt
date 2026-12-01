@@ -311,7 +311,11 @@ internal class DatadogLateCrashReporter(
         val view = if (standalone) {
             lastViewEvent.copy(
                 date = date,
-                session = lastViewEvent.session.copy(id = sessionId, sampledForError = supplemental.takeIf { it }),
+                session = lastViewEvent.session.copy(
+                    id = sessionId,
+                    isActive = false,
+                    sampledForError = supplemental.takeIf { it }
+                ),
                 view = lastViewEvent.view.copy(
                     id = viewId,
                     name = if (supplemental) "ApplicationLaunch" else lastViewEvent.view.name,

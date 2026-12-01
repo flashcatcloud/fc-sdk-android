@@ -2227,6 +2227,7 @@ internal class DatadogLateCrashReporterTest {
         assertThat(views.first().view.error.count).isEqualTo(1)
         assertThat(views.first().view.crash?.count).isEqualTo(1)
         assertThat(views.first().session.sampledForError).isTrue()
+        assertThat(views.first().session.isActive).isFalse()
     }
 
     @Test
