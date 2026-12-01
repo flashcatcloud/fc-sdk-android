@@ -298,7 +298,7 @@ class ViewLoadingTimeMetricsTests {
         // Then
         val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
         assertThat(eventsWritten)
-            .hasSize(4)
+            .hasSize(6)
             .hasRumEvent(index = 0) {
                 // Initial view
                 hasService(stubSdkCore.getDatadogContext().service)
@@ -313,7 +313,7 @@ class ViewLoadingTimeMetricsTests {
                 doesNotHaveField("feature_flag")
             }
             .hasRumEvent(index = 1) {
-                // Custom event
+                // Error event
                 hasService(stubSdkCore.getDatadogContext().service)
                 hasApplicationId(fakeApplicationId)
                 hasSessionType("user")
@@ -332,10 +332,30 @@ class ViewLoadingTimeMetricsTests {
                 hasViewUrl(viewKey)
                 hasViewName(viewName)
                 hasErrorCount(1)
-                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                doesNotHaveNetworkSettledTime()
                 hasResourceCount(0)
             }
             .hasRumEvent(index = 3) {
+                // Failed requests are emitted as resources as well as errors.
+                hasType("resource")
+                hasViewUrl(viewKey)
+                hasViewName(viewName)
+                hasResourceUrl(resourceUrl)
+            }
+            .hasRumEvent(index = 4) {
+                // View updated with event
+                hasService(stubSdkCore.getDatadogContext().service)
+                hasApplicationId(fakeApplicationId)
+                hasSessionType("user")
+                hasSource("android")
+                hasType("view")
+                hasViewUrl(viewKey)
+                hasViewName(viewName)
+                hasErrorCount(1)
+                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasResourceCount(1)
+            }
+            .hasRumEvent(index = 5) {
                 // View stopped
                 hasService(stubSdkCore.getDatadogContext().service)
                 hasApplicationId(fakeApplicationId)
@@ -350,7 +370,7 @@ class ViewLoadingTimeMetricsTests {
     }
 
     @RepeatedTest(10)
-    fun `M not provide the TTNS metric for each view event W resource stopped with error, error dropped by mapper`(
+    fun `M provide the TTNS metric for each view event W resource stopped with error, error dropped by mapper`(
         @StringForgery errorMessage: String,
         @Forgery errorSource: RumErrorSource,
         @Forgery throwable: Throwable
@@ -363,16 +383,19 @@ class ViewLoadingTimeMetricsTests {
         val monitor = GlobalRumMonitor.get(stubSdkCore)
 
         // When
+        val startViewTime = System.nanoTime()
         monitor.startView(viewKey, viewName)
         monitor.startResource(resourceKey, rumResourceMethod, resourceUrl)
         Thread.sleep(100)
+        val stopResourceTime = System.nanoTime()
         monitor.stopResourceWithError(resourceKey, resourceStatus, errorMessage, errorSource, throwable)
         monitor.stopView(viewKey)
+        val appExpectedTtnsTime = stopResourceTime - startViewTime
 
         // Then
         val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
         assertThat(eventsWritten)
-            .hasSize(2)
+            .hasSize(4)
             .hasRumEvent(index = 0) {
                 // Initial view
                 hasService(stubSdkCore.getDatadogContext().service)
@@ -387,6 +410,26 @@ class ViewLoadingTimeMetricsTests {
                 doesNotHaveField("feature_flag")
             }
             .hasRumEvent(index = 1) {
+                // Dropping the error does not drop the failed resource.
+                hasType("resource")
+                hasViewUrl(viewKey)
+                hasViewName(viewName)
+                hasResourceUrl(resourceUrl)
+            }
+            .hasRumEvent(index = 2) {
+                // Resource completion updates the view and TTNS.
+                hasService(stubSdkCore.getDatadogContext().service)
+                hasApplicationId(fakeApplicationId)
+                hasSessionType("user")
+                hasSource("android")
+                hasType("view")
+                hasViewUrl(viewKey)
+                hasErrorCount(0)
+                hasResourceCount(1)
+                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasViewName(viewName)
+            }
+            .hasRumEvent(index = 3) {
                 // View stopped
                 hasService(stubSdkCore.getDatadogContext().service)
                 hasApplicationId(fakeApplicationId)
@@ -395,7 +438,8 @@ class ViewLoadingTimeMetricsTests {
                 hasType("view")
                 hasViewUrl(viewKey)
                 hasErrorCount(0)
-                doesNotHaveNetworkSettledTime()
+                hasResourceCount(1)
+                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
                 hasViewName(viewName)
             }
     }

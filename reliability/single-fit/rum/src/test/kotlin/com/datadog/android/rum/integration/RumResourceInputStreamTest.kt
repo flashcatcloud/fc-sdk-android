@@ -137,7 +137,7 @@ class RumResourceInputStreamTest {
         // Then
         assertThat(forwardedError).isEqualTo(error)
         val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
-        assertThat(eventsWritten).hasSize(3)
+        assertThat(eventsWritten).hasSize(5)
             .hasRumEvent(index = 0) {
                 hasService(stubSdkCore.getDatadogContext().service)
                 hasApplicationId(fakeApplicationId)
@@ -165,6 +165,25 @@ class RumResourceInputStreamTest {
                 hasType("view")
                 hasViewName(viewName)
                 hasResourceCount(0)
+                hasErrorCount(1)
+            }
+            .hasRumEvent(index = 3) {
+                hasService(stubSdkCore.getDatadogContext().service)
+                hasApplicationId(fakeApplicationId)
+                hasSessionType("user")
+                hasSource("android")
+                hasType("resource")
+                hasViewName(viewName)
+                hasResourceUrl(resourceUrl)
+            }
+            .hasRumEvent(index = 4) {
+                hasService(stubSdkCore.getDatadogContext().service)
+                hasApplicationId(fakeApplicationId)
+                hasSessionType("user")
+                hasSource("android")
+                hasType("view")
+                hasViewName(viewName)
+                hasResourceCount(1)
                 hasErrorCount(1)
             }
     }
