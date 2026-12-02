@@ -64,6 +64,7 @@ junitConfig()
 javadocConfig()
 dependencyUpdateConfig()
 publishingConfig(
-    "Tracing engine API specification used for internal module communication."
+    "Tracing engine API specification used for internal module communication.",
+    publishGradleMetadata = false
 )
 detektCustomConfig()

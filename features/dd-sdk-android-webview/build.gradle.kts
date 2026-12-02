@@ -81,6 +81,7 @@ javadocConfig()
 dependencyUpdateConfig()
 publishingConfig(
     "The WebView integration feature to use with the Datadog monitoring " +
-        "library for Android applications."
+        "library for Android applications.",
+    publishGradleMetadata = false
 )
 detektCustomConfig()

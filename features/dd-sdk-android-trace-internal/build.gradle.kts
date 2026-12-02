@@ -88,6 +88,7 @@ junitConfig()
 javadocConfig()
 dependencyUpdateConfig()
 publishingConfig(
-    "Internal APM support library for Android applications."
+    "Internal APM support library for Android applications.",
+    publishGradleMetadata = false
 )
 detektCustomConfig()
