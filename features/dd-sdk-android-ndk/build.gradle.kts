@@ -111,6 +111,7 @@ junitConfig()
 javadocConfig()
 dependencyUpdateConfig()
 publishingConfig(
-    "An NDK integration to use with the Datadog monitoring library for Android applications."
+    "An NDK integration to use with the Datadog monitoring library for Android applications.",
+    publishGradleMetadata = false
 )
 detektCustomConfig()

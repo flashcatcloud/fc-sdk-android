@@ -163,5 +163,8 @@ androidLibraryConfig()
 junitConfig()
 javadocConfig()
 dependencyUpdateConfig()
-publishingConfig("Datadog monitoring library for Android applications.")
+publishingConfig(
+    "Datadog monitoring library for Android applications.",
+    publishGradleMetadata = false
+)
 detektCustomConfig()

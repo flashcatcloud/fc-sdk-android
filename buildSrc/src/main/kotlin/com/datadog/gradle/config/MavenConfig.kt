@@ -16,9 +16,11 @@ import org.gradle.api.Project
 import org.gradle.api.component.AdhocComponentWithVariants
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.api.publish.tasks.GenerateModuleMetadata
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.findByType
 import org.gradle.kotlin.dsl.get
+import org.gradle.kotlin.dsl.withType
 import org.gradle.plugins.signing.SigningExtension
 
 object MavenConfig {
@@ -28,7 +30,8 @@ object MavenConfig {
 
 fun Project.publishingConfig(
     projectDescription: String,
-    customArtifactId: String = name
+    customArtifactId: String = name,
+    publishGradleMetadata: Boolean = true
 ) {
     basePublishingConfig(projectDescription, customArtifactId) {
         configure(
@@ -40,6 +43,13 @@ fun Project.publishingConfig(
         )
     }
     skipTestFixturesPublication()
+    // Modules whose release dependencies are fully represented by the Maven POM
+    // can omit Gradle metadata to reduce Maven Central publishing usage.
+    if (!publishGradleMetadata) {
+        tasks.withType<GenerateModuleMetadata>().configureEach {
+            enabled = false
+        }
+    }
 }
 
 // Test fixtures are only consumed by this repository's own tests, and every published
