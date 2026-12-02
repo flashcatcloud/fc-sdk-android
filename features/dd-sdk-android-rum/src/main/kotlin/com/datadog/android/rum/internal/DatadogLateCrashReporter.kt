@@ -17,6 +17,7 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
+import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.feature.event.ThreadDump
 import com.datadog.android.core.internal.persistence.Deserializer
@@ -24,6 +25,7 @@ import com.datadog.android.rum.internal.anr.ANRDetectorRunnable
 import com.datadog.android.rum.internal.anr.ANRException
 import com.datadog.android.rum.internal.anr.AndroidTraceParser
 import com.datadog.android.rum.internal.crash.CrashBeacon
+import com.datadog.android.rum.internal.crash.LateCrashIdentity
 import com.datadog.android.rum.internal.domain.RumContext
 import com.datadog.android.rum.internal.domain.RumDataWriter
 import com.datadog.android.rum.internal.domain.event.RumEventDeserializer
@@ -36,8 +38,8 @@ import com.datadog.android.rum.internal.utils.hasUserData
 import com.datadog.android.rum.model.ErrorEvent
 import com.datadog.android.rum.model.ViewEvent
 import com.google.gson.JsonArray
-import com.google.gson.JsonParser
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import java.io.IOException
 import java.util.UUID
@@ -90,6 +92,7 @@ internal class DatadogLateCrashReporter(
         val crashId = event["crashId"] as? String ?: incidentId(
             sourceType ?: "ndk", timestamp, event["processId"], signalName, errorLogMessage, stacktrace
         )
+
         @Suppress("UNCHECKED_CAST")
         val consumed = event["onConsumed"] as? (() -> Unit) ?: {}
         val beacon = (event["beaconStatus"] as? String)?.let {
@@ -253,15 +256,29 @@ internal class DatadogLateCrashReporter(
                 threadDumps,
                 lastViewEvent
             ).let { error ->
-                error.copy(error = error.error.copy(id = incidentId(
-                    "anr", anrExitInfo.timestamp, anrExitInfo.pid, anrExitInfo.processName,
-                    error.error.message, error.error.stack
-                )))
+                error.copy(
+                    error = error.error.copy(
+                        id = incidentId(
+                            "anr",
+                            anrExitInfo.timestamp,
+                            anrExitInfo.pid,
+                            anrExitInfo.processName,
+                            error.error.message,
+                            error.error.stack
+                        )
+                    )
+                )
             }
             writeScope {
                 writeCrash(
-                    it, rumWriter, toSendErrorEvent, lastViewEvent, target !is CrashTarget.LastView,
-                    target == CrashTarget.NewSession, anrExitInfo.timestamp, serverTimeOffsetMs
+                    it,
+                    rumWriter,
+                    toSendErrorEvent,
+                    lastViewEvent,
+                    target !is CrashTarget.LastView,
+                    target == CrashTarget.NewSession,
+                    anrExitInfo.timestamp,
+                    serverTimeOffsetMs
                 ) { sdkCore.writeLastFatalAnrSent(anrExitInfo.timestamp) }
             }
         }
@@ -331,8 +348,11 @@ internal class DatadogLateCrashReporter(
                 ),
                 dd = lastViewEvent.dd.copy(
                     documentVersion = 1,
-                    configuration = if (supplemental) ViewEvent.Configuration(sessionSampleRate = 0f)
-                    else lastViewEvent.dd.configuration
+                    configuration = if (supplemental) {
+                        ViewEvent.Configuration(sessionSampleRate = 0f)
+                    } else {
+                        lastViewEvent.dd.configuration
+                    }
                 )
             )
         } else {
@@ -342,8 +362,13 @@ internal class DatadogLateCrashReporter(
             date = date,
             session = errorEvent.session.copy(id = sessionId),
             view = errorEvent.view.copy(id = viewId, name = view.view.name, url = view.view.url),
-            dd = errorEvent.dd.copy(configuration = if (supplemental) ErrorEvent.Configuration(sessionSampleRate = 0f)
-                else errorEvent.dd.configuration)
+            dd = errorEvent.dd.copy(
+                configuration = if (supplemental) {
+                    ErrorEvent.Configuration(sessionSampleRate = 0f)
+                } else {
+                    errorEvent.dd.configuration
+                }
+            )
         )
         val includeView = standalone || lastViewEvent.isWithinSessionAvailability || lastViewEvent.isOnlyKnownHere
         val dataWriter = rumWriter as? RumDataWriter
@@ -354,6 +379,7 @@ internal class DatadogLateCrashReporter(
             if (errorWritten && viewWritten) consumed()
             return
         }
+        var expiryEvents: List<RawBatchEvent>? = null
         val prepare = {
             val serializedError = dataWriter.serializeLateCrash(error, allowDropping = standalone && supplemental)
             if (serializedError == null) {
@@ -363,20 +389,37 @@ internal class DatadogLateCrashReporter(
                     val json = JsonParser.parseString(String(serializedError.data, Charsets.UTF_8)).asJsonObject
                     json.add("crash", JsonObject().apply { addProperty("crashed_at_ms", originalTime) })
                     serializedError.copy(data = json.toString().toByteArray(Charsets.UTF_8))
-                } else serializedError
-                val serializedView = if (includeView) dataWriter.serializeLateCrash(view) else null
-                listOfNotNull(serializedView, payload)
+                } else {
+                    serializedError
+                }
+                // Map once, including a backup view for a crash that ages while queued. Retries
+                // never rerun client mappers or reconstruct unfiltered user/context attributes.
+                val serializedView = dataWriter.serializeLateCrash(view)
+                expiryEvents = listOfNotNull(serializedView, payload)
+                listOfNotNull(serializedView.takeIf { includeView }, payload)
             }
         }
         val queue = sdkCore.getFeature(Feature.RUM_FEATURE_NAME)?.unwrap<RumFeature>()?.lateCrashQueue()
         if (queue != null) {
-            queue.submit(identity, prepare, crashedAtMs, serverOffsetMs, consumed)
+            queue.submit(
+                identity,
+                prepare,
+                crashedAtMs,
+                serverOffsetMs,
+                alreadyCounted = !isNewSession && (lastViewEvent.view.crash?.count ?: 0) > 0,
+                prepareExpiry = { expiryEvents },
+                consumed = consumed
+            )
         } else {
             val events = try {
                 prepare()
             } catch (e: Exception) {
-                sdkCore.internalLogger.log(InternalLogger.Level.WARN, InternalLogger.Target.MAINTAINER,
-                    { "Unable to prepare late crash; keeping it for retry" }, e)
+                sdkCore.internalLogger.log(
+                    InternalLogger.Level.WARN,
+                    InternalLogger.Target.MAINTAINER,
+                    { "Unable to prepare late crash; keeping it for retry" },
+                    e
+                )
                 return
             }
             if (events == null || events.all { dataWriter.writeSerialized(writer, it, EventType.CRASH) }) consumed()
@@ -388,7 +431,7 @@ internal class DatadogLateCrashReporter(
         return UUID.nameUUIDFromBytes(encoded.toString().toByteArray(Charsets.UTF_8)).toString()
     }
 
-    private fun derivedId(identity: String, kind: String): String = incidentId("flashcat-late-crash-v1", kind, identity)
+    private fun derivedId(identity: String, kind: String): String = LateCrashIdentity.derivedId(identity, kind)
 
     /**
      * FLASHCAT FORK - what the slot the last view is written to holds: the last view of the last

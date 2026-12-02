@@ -17,6 +17,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Durable handoff to the regular uploader. The feature datastore uses the SDK's encryption.
@@ -28,9 +29,11 @@ internal class LateCrashQueue(
     private val key: String,
     private val canWrite: () -> Boolean,
     private val now: () -> Long,
+    private val scheduleTimeout: ((() -> Unit) -> (() -> Unit))? = null,
+    private val logFailure: (String, Throwable?) -> Unit = { _, _ -> },
     private val write: (List<RawBatchEvent>, (Boolean) -> Unit) -> Unit
 ) {
-    private val operations = ArrayDeque<() -> Unit>()
+    private val operations = ArrayDeque<Operation>()
     private var revision = 0
 
     fun resume() = enqueue {
@@ -46,10 +49,16 @@ internal class LateCrashQueue(
             } else {
                 // Sweep expired data from both generations, including the fallback copy.
                 save(records) { firstSaved ->
-                    if (!firstSaved) finish() else save(records) { secondSaved ->
-                        if (secondSaved) records.entrySet().filter { !it.value.asJsonObject.get("done").asBoolean }
-                            .forEach { (id, _) -> submit(id, { null }) {} }
+                    if (!firstSaved) {
                         finish()
+                    } else {
+                        save(records) { secondSaved ->
+                            if (secondSaved) {
+                                records.entrySet().filter { !it.value.asJsonObject.get("done").asBoolean }
+                                    .forEach { (id, _) -> submit(id, { null }) {} }
+                            }
+                            finish()
+                        }
                     }
                 }
             }
@@ -69,13 +78,16 @@ internal class LateCrashQueue(
         prepare: () -> List<RawBatchEvent>?,
         crashedAtMs: Long? = null,
         serverOffsetMs: Long = 0,
+        alreadyCounted: Boolean = false,
+        prepareExpiry: (() -> List<RawBatchEvent>?)? = null,
         consumed: () -> Unit
     ) = enqueue {
         if (!canWrite()) {
+            clear()
             finish()
         } else {
             read { records ->
-                submit(records, id, prepare, crashedAtMs, serverOffsetMs, consumed)
+                submit(records, id, prepare, crashedAtMs, serverOffsetMs, alreadyCounted, prepareExpiry, consumed)
             }
         }
     }
@@ -86,6 +98,8 @@ internal class LateCrashQueue(
         prepare: () -> List<RawBatchEvent>?,
         crashedAtMs: Long?,
         serverOffsetMs: Long,
+        alreadyCounted: Boolean,
+        prepareExpiry: (() -> List<RawBatchEvent>?)?,
         consumed: () -> Unit
     ) {
         val existing = records.getAsJsonObject(id)
@@ -102,6 +116,7 @@ internal class LateCrashQueue(
         if (records.size() >= MAX_RECORDS) {
             val oldestDone = records.entrySet().firstOrNull { it.value.asJsonObject.get("done").asBoolean }
             if (oldestDone == null) {
+                logFailure("Late crash journal is full; retaining the source for retry", null)
                 finish()
                 return
             }
@@ -109,7 +124,8 @@ internal class LateCrashQueue(
         }
         val events = try {
             prepare()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            logFailure("Unable to map late crash; retaining the source for retry", e)
             finish()
             return
         }
@@ -121,18 +137,15 @@ internal class LateCrashQueue(
                 addProperty("dated_at", if (now() - it > MAX_EVENT_AGE_MS) now() else it)
             }
             addProperty("done", events == null)
-            add("events", JsonArray().apply {
-                events?.forEach { event ->
-                    add(JsonObject().apply {
-                        addProperty("data", String(event.data, Charsets.UTF_8))
-                        event.metadata.let { addProperty("metadata", String(it, Charsets.UTF_8)) }
-                    })
-                }
-            })
+            addProperty("already_counted", alreadyCounted)
+            add("events", encodeEvents(events))
+            if (events != null) prepareExpiry?.invoke()?.let { add("expiry_events", encodeEvents(it)) }
         }
         records.add(id, record)
         save(records) { success ->
-            if (!success) finish() else if (events == null) {
+            if (!success) {
+                finish()
+            } else if (events == null) {
                 consumed()
                 finish()
             } else {
@@ -150,17 +163,24 @@ internal class LateCrashQueue(
         val datedAt = record.get("dated_at")?.asLong
         if (datedAt != null && now() - datedAt > MAX_EVENT_AGE_MS) {
             val date = now()
-            record.getAsJsonArray("events").forEach { value ->
-                val event = value.asJsonObject
-                val payload = JsonParser.parseString(event.get("data").asString).asJsonObject
-                payload.addProperty("date", date + record.get("offset").asLong)
-                if (payload.get("type")?.asString == "error") {
-                    payload.add("crash", JsonObject().apply {
-                        addProperty("crashed_at_ms", record.get("crashed_at").asLong)
-                    })
-                }
-                event.addProperty("data", payload.toString())
+            val events = record.getAsJsonArray("expiry_events") ?: record.getAsJsonArray("events")
+            val supplemental = events.any { value ->
+                val payload = JsonParser.parseString(value.asJsonObject.get("data").asString).asJsonObject
+                payload.get("type")?.asString == "view" &&
+                    payload.getAsJsonObject("session")?.get("sampled_for_error")?.asBoolean == true
             }
+            events.forEach { value ->
+                LateCrashIdentity.redate(
+                    value.asJsonObject,
+                    id,
+                    date + record.get("offset").asLong,
+                    record.get("crashed_at").asLong,
+                    record.get("already_counted")?.asBoolean ?: false,
+                    supplemental
+                )
+            }
+            record.add("events", events)
+            record.remove("expiry_events")
             record.addProperty("dated_at", date)
             save(records) { saved -> if (saved) deliver(records, id, consumed) else finish() }
             return
@@ -172,27 +192,34 @@ internal class LateCrashQueue(
                 event.get("metadata")?.asString?.toByteArray(Charsets.UTF_8) ?: byteArrayOf()
             )
         }
-        write(events) { success ->
-            if (!success) {
-                finish()
-            } else {
-                records.getAsJsonObject(id).apply {
-                    addProperty("done", true)
-                    add("events", JsonArray())
-                }
-                save(records) { saved ->
-                    if (saved) consumed()
+        write(
+            events,
+            guarded { success ->
+                if (!success) {
                     finish()
+                } else {
+                    records.getAsJsonObject(id).apply {
+                        addProperty("done", true)
+                        add("events", JsonArray())
+                        remove("expiry_events")
+                    }
+                    save(records) { saved ->
+                        if (saved) consumed()
+                        finish()
+                    }
                 }
             }
-        }
+        )
     }
 
     private fun read(callback: (JsonObject) -> Unit) {
         // Alternating generations keep the last valid snapshot if a process dies mid-write.
         readSlot("$key.0") { first, firstFailed ->
             readSlot("$key.1") { second, secondFailed ->
-                val latest = listOfNotNull(first?.takeUnless { firstFailed }, second?.takeUnless { secondFailed }).maxByOrNull { it.versionCode }
+                val latest = listOfNotNull(
+                    first?.takeUnless { firstFailed },
+                    second?.takeUnless { secondFailed }
+                ).maxByOrNull { it.versionCode }
                 // A torn first write (or unreadable encryption) has no fallback generation.
                 // Start a new journal so retained sources and future incidents can be retried.
                 revision = latest?.versionCode ?: 0
@@ -207,53 +234,122 @@ internal class LateCrashQueue(
     }
 
     private fun readSlot(slot: String, callback: (DataStoreContent<JsonObject>?, Boolean) -> Unit) {
-        store.value(slot, callback = object : DataStoreReadCallback<JsonObject> {
-            override fun onSuccess(dataStoreContent: DataStoreContent<JsonObject>?) =
-                callback(dataStoreContent, dataStoreContent != null && dataStoreContent.data == null)
-            override fun onFailure() = callback(null, true)
-        }, deserializer = object : Deserializer<String, JsonObject> {
-            override fun deserialize(model: String): JsonObject? = try {
-                JsonParser.parseString(model).asJsonObject.also { records ->
-                    records.entrySet().forEach { (_, value) ->
-                        val record = value.asJsonObject
-                        record.get("created").asLong
-                        record.get("done").asBoolean
-                        record.getAsJsonArray("events").forEach { it.asJsonObject.get("data").asString }
+        val completed = guarded<Pair<DataStoreContent<JsonObject>?, Boolean>> { (content, failed) ->
+            callback(content, failed)
+        }
+        store.value(
+            slot,
+            callback = object : DataStoreReadCallback<JsonObject> {
+                override fun onSuccess(dataStoreContent: DataStoreContent<JsonObject>?) =
+                    completed(dataStoreContent to (dataStoreContent != null && dataStoreContent.data == null))
+                override fun onFailure() = completed(null to true)
+            },
+            deserializer = object : Deserializer<String, JsonObject> {
+                override fun deserialize(model: String): JsonObject? = try {
+                    JsonParser.parseString(model).asJsonObject.also { records ->
+                        records.entrySet().forEach { (_, value) ->
+                            val record = value.asJsonObject
+                            record.get("created").asLong
+                            record.get("done").asBoolean
+                            record.getAsJsonArray("events").forEach { it.asJsonObject.get("data").asString }
+                        }
                     }
+                } catch (_: RuntimeException) {
+                    null
                 }
-            } catch (_: RuntimeException) {
-                null
             }
-        })
+        )
     }
 
     private fun save(records: JsonObject, result: (Boolean) -> Unit) {
         revision++
-        store.setValue("$key.${revision % 2}", records, version = revision,
-            callback = callback(result), serializer = object : Serializer<JsonObject> {
+        store.setValue(
+            "$key.${revision % 2}",
+            records,
+            version = revision,
+            callback = callback(result),
+            serializer = object : Serializer<JsonObject> {
                 override fun serialize(model: JsonObject): String = model.toString()
-            })
+            }
+        )
     }
 
-    private fun callback(result: (Boolean) -> Unit) = object : DataStoreWriteCallback {
-        override fun onSuccess() = result(true)
-        override fun onFailure() = result(false)
+    private fun callback(result: (Boolean) -> Unit): DataStoreWriteCallback {
+        val completed = guarded(result)
+        return object : DataStoreWriteCallback {
+            override fun onSuccess() = completed(true)
+            override fun onFailure() = completed(false)
+        }
     }
 
-    private fun enqueue(operation: () -> Unit) {
+    private fun encodeEvents(events: List<RawBatchEvent>?): JsonArray = JsonArray().apply {
+        events?.forEach { event ->
+            add(
+                JsonObject().apply {
+                    addProperty("data", String(event.data, Charsets.UTF_8))
+                    addProperty("metadata", String(event.metadata, Charsets.UTF_8))
+                }
+            )
+        }
+    }
+
+    private class Operation(val action: () -> Unit) {
+        var finished = false
+        var cancelTimeout: (() -> Unit)? = null
+    }
+
+    // Every callback belongs to one operation. A timeout or duplicate/late callback must never
+    // acknowledge a crash, change the journal, or remove the next operation from the queue.
+    private fun <T> guarded(callback: (T) -> Unit): (T) -> Unit {
+        val operation = synchronized(operations) { operations.first() }
+        val called = AtomicBoolean(false)
+        return { value ->
+            if (called.compareAndSet(false, true)) run(operation) { callback(value) }
+        }
+    }
+
+    private fun run(operation: Operation, action: () -> Unit) = synchronized(operation) {
+        if (!operation.finished) {
+            try {
+                action()
+            } catch (e: Exception) {
+                logFailure("Late crash operation failed; retaining data for retry", e)
+                finish(operation)
+            }
+        }
+    }
+
+    private fun enqueue(action: () -> Unit) {
+        val operation = Operation(action)
         val start = synchronized(operations) {
             operations.addLast(operation)
             operations.size == 1
         }
-        if (start) operation()
+        if (start) start(operation)
     }
 
-    private fun finish() {
-        val next = synchronized(operations) {
-            operations.removeFirst()
-            operations.firstOrNull()
+    private fun start(operation: Operation) = run(operation) {
+        operation.cancelTimeout = scheduleTimeout?.invoke {
+            run(operation) {
+                logFailure("Late crash operation timed out; retaining data for retry", null)
+                finish(operation)
+            }
         }
-        next?.invoke()
+        if (!operation.finished) operation.action()
+    }
+
+    private fun finish(operation: Operation = synchronized(operations) { operations.first() }) {
+        val next = synchronized(operation) {
+            if (operation.finished) return
+            operation.finished = true
+            runCatching { operation.cancelTimeout?.invoke() }
+            synchronized(operations) {
+                check(operations.first() === operation)
+                operations.removeFirst()
+                operations.firstOrNull()
+            }
+        }
+        next?.let(::start)
     }
 
     private companion object {

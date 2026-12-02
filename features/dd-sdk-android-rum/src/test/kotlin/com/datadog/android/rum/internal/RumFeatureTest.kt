@@ -1092,9 +1092,12 @@ internal class RumFeatureTest {
         whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn scope
         whenever(scope.withWriteContext(any(), any())) doAnswer {
             val callback = it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(it.arguments.lastIndex)
-            callback(context, object : EventWriteScope {
-                override fun invoke(block: (EventBatchWriter) -> Unit) = block(mock())
-            })
+            callback(
+                context,
+                object : EventWriteScope {
+                    override fun invoke(block: (EventBatchWriter) -> Unit) = block(mock())
+                }
+            )
         }
         testedFeature.onInitialize(appContext.mockInstance)
         testedFeature.startActiveBeacon()
@@ -2430,5 +2433,53 @@ internal class RumFeatureTest {
         fun getTestConfigurations(): List<TestConfiguration> {
             return listOf(appContext, mainLooper)
         }
+    }
+
+    @Test
+    fun `M remember consent withdrawal before creating crash queue even if consent is restored`() {
+        val scope = mock<com.datadog.android.api.feature.FeatureScope>()
+        val store = mock<com.datadog.android.api.storage.datastore.DataStoreHandler>()
+        whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn scope
+        whenever(scope.dataStore) doReturn store
+        whenever(mockScheduledExecutorService.schedule(any<Runnable>(), eq(30L), eq(TimeUnit.SECONDS)))
+            .thenReturn(mock<java.util.concurrent.ScheduledFuture<Any>>())
+        testedFeature.onConsentUpdated(TrackingConsent.GRANTED, TrackingConsent.NOT_GRANTED)
+        verifyNoInteractions(store)
+        testedFeature.onConsentUpdated(TrackingConsent.NOT_GRANTED, TrackingConsent.GRANTED)
+        testedFeature.lateCrashQueue()
+        verify(store, times(2)).removeValue(any(), anyOrNull())
+    }
+
+    @Test
+    fun `M time out absent write context callback without relying on vital collection`() {
+        val scope = mock<com.datadog.android.api.feature.FeatureScope>()
+        val store = mock<com.datadog.android.api.storage.datastore.DataStoreHandler>()
+        val timeouts = mutableListOf<Runnable>()
+        whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn scope
+        whenever(mockSdkCore.trackingConsent) doReturn TrackingConsent.GRANTED
+        whenever(scope.dataStore) doReturn store
+        whenever(mockScheduledExecutorService.schedule(any<Runnable>(), eq(30L), eq(TimeUnit.SECONDS))) doAnswer {
+            timeouts.add(it.getArgument(0))
+            mock<java.util.concurrent.ScheduledFuture<Any>>()
+        }
+        whenever(store.value<JsonObject>(any(), anyOrNull(), any(), any())) doAnswer {
+            it.getArgument<com.datadog.android.api.storage.datastore.DataStoreReadCallback<JsonObject>>(2)
+                .onSuccess(null)
+        }
+        whenever(store.setValue<JsonObject>(any(), any(), any(), anyOrNull(), any())) doAnswer {
+            it.getArgument<com.datadog.android.api.storage.datastore.DataStoreWriteCallback>(3).onSuccess()
+        }
+        val queue = checkNotNull(testedFeature.lateCrashQueue())
+        var prepared = 0
+        val prepare = {
+            prepared++
+            listOf(com.datadog.android.api.storage.RawBatchEvent("{}".toByteArray()))
+        }
+        queue.submit("one", prepare) {}
+        queue.submit("two", prepare) {}
+        assertThat(prepared).isEqualTo(1)
+        timeouts.first().run()
+        assertThat(prepared).isEqualTo(2)
+        verify(scope, times(2)).withWriteContext(any(), any())
     }
 }

@@ -1,5 +1,7 @@
 # Unreleased
 
+* [FIX] RUM: move queued crashes older than 23 hours to stable standalone session/view identities, including view metadata; bound stalled handoff operations with a timeout and ignore late callbacks. Retry an unretained native crash when pending deliveries free capacity, clean abandoned handoff temporary files, and remember consent withdrawal before the RUM retry queue is created.
+
 * [FIX] RUM: recover when neither late-crash journal generation is readable, register native crash cleanup with the real consent provider before recovery, and preserve normal sampling attributes on reports older than 23 hours. Native reports now persist the crashed process ID for fallback incident identity; malformed deliveries are discarded while temporarily unavailable RUM delivery remains retryable.
 
 * [FIX] RUM: complete standalone startup-crash reports kept on error with a closed `ApplicationLaunch` view, crash/error counts, stable incident-derived IDs and a sample rate of zero. Reports older than 23 hours use the reporting time and preserve the original device timestamp in `crash.crashed_at_ms`. Persist native crash recovery envelopes and mapped late-crash batches until delivery is acknowledged; a failed view/error write is retried after restart without touching the running session or its last-view snapshot. The encrypted retry journal keeps at most eight incidents for seven days and is cleared when tracking consent is denied. The error mapper may drop a standalone on-error crash; regular live fatal errors keep their existing mapper contract.

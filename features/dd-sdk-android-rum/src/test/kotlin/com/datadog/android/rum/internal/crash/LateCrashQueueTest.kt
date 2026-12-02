@@ -143,15 +143,24 @@ internal class LateCrashQueueTest {
         var failWrites = false
         var failReads = false
         override fun <T : Any> setValue(
-            key: String, data: T, version: Int, callback: DataStoreWriteCallback?, serializer: Serializer<T>
+            key: String,
+            data: T,
+            version: Int,
+            callback: DataStoreWriteCallback?,
+            serializer: Serializer<T>
         ) {
-            if (failWrites) callback?.onFailure() else {
+            if (failWrites) {
+                callback?.onFailure()
+            } else {
                 entries[key] = version to checkNotNull(serializer.serialize(data))
                 callback?.onSuccess()
             }
         }
         override fun <T : Any> value(
-            key: String, version: Int?, callback: DataStoreReadCallback<T>, deserializer: Deserializer<String, T>
+            key: String,
+            version: Int?,
+            callback: DataStoreReadCallback<T>,
+            deserializer: Deserializer<String, T>
         ) {
             if (failReads) {
                 callback.onFailure()
@@ -165,6 +174,7 @@ internal class LateCrashQueueTest {
         }
         override fun clearAllData() = entries.clear()
     }
+
     @Test
     fun `M first torn journal should recover for next incident`() {
         store.entries["test.1"] = 1 to "{truncated"
@@ -173,6 +183,7 @@ internal class LateCrashQueueTest {
         recovered.submit("two", ::prepare) { consumed++ }
         assertThat(consumed).isEqualTo(1)
     }
+
     @Test
     fun `M two corrupt journals should recover for next incident`() {
         store.entries["test.0"] = 2 to "{truncated"
@@ -182,6 +193,7 @@ internal class LateCrashQueueTest {
         recovered.submit("two", ::prepare) { consumed++ }
         assertThat(consumed).isEqualTo(1)
     }
+
     @Test
     fun `M explicit cleanup recovers corrupt journal`() {
         store.entries["test.1"] = 1 to "{truncated"
@@ -203,4 +215,138 @@ internal class LateCrashQueueTest {
         assertThat(writes).hasSize(1)
     }
 
+    @Test
+    fun `M move aged pending crash to stable standalone identities and metadata`() {
+        val view = """
+            {
+              "type": "view",
+              "date": 1000,
+              "session": {
+                "id": "original",
+                "sampled_for_error": false
+              },
+              "view": {
+                "id": "old-view",
+                "name": "Checkout",
+                "time_spent": 10000000
+              },
+              "_dd": {
+                "configuration": {
+                  "session_sample_rate": 100
+                },
+                "document_version": 42
+              }
+            }
+        """.trimIndent()
+        val error = """
+            {
+              "type": "error",
+              "date": 1000,
+              "session": {
+                "id": "original"
+              },
+              "view": {
+                "id": "old-view"
+              },
+              "error": {
+                "id": "stable-error"
+              }
+            }
+        """.trimIndent()
+        val metadata = """{"type":"view","viewId":"old-view","documentVersion":42,"hasAccessibility":true}"""
+        val captured = mutableListOf<List<RawBatchEvent>>()
+        fun newQueue() = LateCrashQueue(store, "test", { true }, { clock }) { events, done ->
+            captured.add(events)
+            done(false)
+        }
+        newQueue().submit(
+            "stable-error",
+            { listOf(RawBatchEvent(error.toByteArray())) },
+            crashedAtMs = 1000L,
+            alreadyCounted = true,
+            prepareExpiry = {
+                listOf(RawBatchEvent(view.toByteArray(), metadata.toByteArray()), RawBatchEvent(error.toByteArray()))
+            }
+        ) {}
+        clock += java.util.concurrent.TimeUnit.HOURS.toMillis(24)
+        newQueue().resume()
+        val events = captured.last()
+        val sentView = com.google.gson.JsonParser.parseString(String(events[0].data)).asJsonObject
+        val sentError = com.google.gson.JsonParser.parseString(String(events[1].data)).asJsonObject
+        val meta = com.google.gson.JsonParser.parseString(String(events[0].metadata)).asJsonObject
+        val expectedView = LateCrashIdentity.derivedId("stable-error", "view")
+        assertThat(sentView.getAsJsonObject("view").get("id").asString).isEqualTo(expectedView)
+        assertThat(sentError.getAsJsonObject("view").get("id").asString).isEqualTo(expectedView)
+        assertThat(meta.get("viewId").asString).isEqualTo(expectedView)
+        assertThat(meta.get("documentVersion").asLong).isEqualTo(1)
+        assertThat(meta.get("hasAccessibility").asBoolean).isTrue()
+        assertThat(sentView.getAsJsonObject("view").get("time_spent").asLong).isZero()
+        assertThat(sentView.getAsJsonObject("view").getAsJsonObject("crash").get("count").asInt).isZero()
+        assertThat(sentView.getAsJsonObject("view").get("name").asString).isEqualTo("Checkout")
+        assertThat(sentView.getAsJsonObject("session").get("sampled_for_error").asBoolean).isFalse()
+        val session = sentView.getAsJsonObject("session").get("id").asString
+        assertThat(session).isEqualTo(LateCrashIdentity.derivedId("stable-error", "session"))
+        assertThat(sentError.getAsJsonObject("error").get("id").asString).isEqualTo("stable-error")
+        clock += java.util.concurrent.TimeUnit.HOURS.toMillis(24)
+        newQueue().resume()
+        val retried = com.google.gson.JsonParser.parseString(String(captured.last()[0].data)).asJsonObject
+        assertThat(retried.getAsJsonObject("session").get("id").asString).isEqualTo(session)
+        assertThat(retried.getAsJsonObject("view").get("id").asString).isEqualTo(expectedView)
+    }
+
+    @Test
+    fun `M continue after writer throws`() {
+        var throws = true
+        val failures = mutableListOf<String>()
+        val q =
+            LateCrashQueue(store, "test", { true }, { clock }, logFailure = { m, _ -> failures.add(m) }) { _, done ->
+                if (throws) throw IllegalStateException("writer")
+                done(true)
+            }
+        q.submit("one", ::prepare) { consumed++ }
+        throws = false
+        q.submit("two", ::prepare) { consumed++ }
+        assertThat(consumed).isEqualTo(1)
+        assertThat(failures).hasSize(1)
+    }
+
+    @Test
+    fun `M continue after invalid pending payload without acknowledging it`() {
+        succeeds = false
+        queue().submit("bad", ::prepare, crashedAtMs = 1000L) {}
+        clock += java.util.concurrent.TimeUnit.HOURS.toMillis(24)
+        succeeds = true
+        val q = queue()
+        q.resume()
+        q.submit("good", ::prepare) { consumed++ }
+        assertThat(consumed).isEqualTo(1)
+    }
+
+    @Test
+    fun `M timeout missing callback and ignore late or duplicate callbacks`() {
+        val timeouts = mutableListOf<() -> Unit>()
+        val callbacks = mutableListOf<(Boolean) -> Unit>()
+        val q = LateCrashQueue(store, "test", { true }, { clock }, scheduleTimeout = { timeout ->
+            timeouts.add(timeout)
+            val cancel: () -> Unit = {}
+            cancel
+        }) { _, done -> callbacks.add(done) }
+        q.submit("one", ::prepare) { consumed++ }
+        q.submit("two", ::prepare) { consumed++ }
+        timeouts[0]()
+        assertThat(callbacks).hasSize(2)
+        callbacks[0](true)
+        assertThat(consumed).isZero()
+        callbacks[1](true)
+        callbacks[1](true)
+        timeouts[1]()
+        assertThat(consumed).isEqualTo(1)
+        q.submit("three", ::prepare) { consumed++ }
+        assertThat(callbacks).hasSize(3)
+        callbacks[2](true)
+        assertThat(consumed).isEqualTo(2)
+        // The timed-out incident was not accidentally marked done by its late callback.
+        q.submit("one", ::prepare) { consumed++ }
+        assertThat(callbacks).hasSize(4)
+    }
 }
