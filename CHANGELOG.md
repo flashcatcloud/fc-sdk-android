@@ -1,4 +1,4 @@
-# Unreleased
+# 0.7.7 / 2026-12-04
 
 * [FIX] RUM: move queued crashes older than 23 hours to stable standalone session/view identities, including view metadata; bound stalled handoff operations with a timeout and ignore late callbacks. Retry an unretained native crash when pending deliveries free capacity, clean abandoned handoff temporary files, and remember consent withdrawal before the RUM retry queue is created.
 
