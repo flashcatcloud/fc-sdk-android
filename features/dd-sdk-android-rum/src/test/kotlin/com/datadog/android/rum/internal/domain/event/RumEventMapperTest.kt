@@ -96,6 +96,18 @@ internal class RumEventMapperTest {
     }
 
     @Test
+    fun `M allow filtering fatal errors only for standalone late crash policy`(forge: Forge) {
+        val error = forge.getForgery(ErrorEvent::class.java).let { it.copy(error = it.error.copy(isCrash = true)) }
+        val mapper = RumEventMapper(
+            errorEventMapper = com.datadog.android.event.EventMapper { null },
+            internalLogger = org.mockito.kotlin.mock(),
+            allowDroppingCrash = true
+        )
+        assertThat(mapper.map(error)).isNull()
+        assertThat(mapper.copy(allowDroppingCrash = false).map(error)).isSameAs(error)
+    }
+
+    @Test
     fun `M map the bundled event W map { ViewEvent }`(forge: Forge) {
         // GIVEN
         val fakeRumEvent = forge.getForgery<ViewEvent>()

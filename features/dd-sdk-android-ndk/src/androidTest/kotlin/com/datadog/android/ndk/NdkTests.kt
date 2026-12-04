@@ -80,6 +80,7 @@ class NdkTests {
                 val jsonString = String(it.readBytes(), Charset.forName("utf-8"))
                 val jsonObject = JsonParser.parseString(jsonString).asJsonObject
                 assertThat(jsonObject).hasField("signal", fakeSignal)
+                assertThat(jsonObject).hasField("process_id", android.os.Process.myPid())
                 assertThat(jsonObject).hasField("signal_name", fakeSignalName)
                 assertThat(jsonObject).hasField("message", fakeErrorMessage)
                 assertThat(jsonObject).hasField("stacktrace", fakeErrorStack)

@@ -27,6 +27,8 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
@@ -1527,6 +1529,83 @@ internal class WithheldEventWriterTest {
         if (written.startsWith("{")) JsonParser.parseString(written).asJsonObject.get("tag").asString else written
 
     // endregion
+
+    @ParameterizedTest
+    @ValueSource(ints = [0, 1, 20])
+    fun `M keep every action below the per-name limit`(count: Int) {
+        testedWriter.startWithholding(sessionId, batchWriter)
+        testedWriter.write(batchWriter, view("v1"), EventType.DEFAULT)
+        repeat(count) { index ->
+            val json = webEvent("action-$index", "action", "v1").apply {
+                add("action", JsonObject().apply {
+                    add("target", JsonObject().apply { addProperty("name", "message") })
+                })
+            }
+            testedWriter.writeWebEvent(batchWriter, json)
+        }
+        testedWriter.write(batchWriter, error("error", "v1"), EventType.DEFAULT)
+        scheduled.single().second(batchWriter)
+        assertThat(written.map(::tagOf)).containsExactly(
+            "v1", "error", *(0 until count).map { "action-$it" }.toTypedArray()
+        )
+    }
+
+    @Test
+    fun `M retain latest twenty mapped actions across views and origins W release`() {
+        testedWriter.startWithholding(sessionId, batchWriter)
+        testedWriter.write(batchWriter, view("v1"), EventType.DEFAULT)
+        testedWriter.write(batchWriter, action("click", "v1"), EventType.DEFAULT)
+        repeat(150) { index ->
+            if (index == 75) testedWriter.write(batchWriter, view("v2"), EventType.DEFAULT)
+            val viewId = if (index < 75) "v1" else "v2"
+            val json = webEvent("message-$index", "action", viewId).apply {
+                add("action", JsonObject().apply {
+                    add("target", JsonObject().apply { addProperty("name", "message") })
+                })
+            }
+            if (index % 2 == 0) {
+                // The serialized name, after mapping, is the shared key.
+                testedWriter.write(batchWriter, action("different-original-name", viewId, json.toString()), EventType.DEFAULT)
+            } else {
+                testedWriter.writeWebEvent(batchWriter, json)
+            }
+        }
+        testedWriter.write(batchWriter, error("error", "v2"), EventType.DEFAULT)
+        scheduled.single().second(batchWriter)
+        assertThat(written.map(::tagOf)).containsExactly(
+            "v1", "v2", "error", "click", *(130 until 150).map { "message-$it" }.toTypedArray()
+        )
+    }
+
+    @Test
+    fun `M count case sensitive names separately and leave sampled sessions uncapped`() {
+        testedWriter.startWithholding(sessionId, batchWriter)
+        testedWriter.write(batchWriter, view("v1"), EventType.DEFAULT)
+        listOf("message", "Message").forEach { name ->
+            repeat(21) { index ->
+                val json = webEvent("$name-$index", "action", "v1").apply {
+                    add("action", JsonObject().apply {
+                        add("target", JsonObject().apply { addProperty("name", name) })
+                    })
+                }
+                testedWriter.writeWebEvent(batchWriter, json)
+            }
+        }
+        testedWriter.write(batchWriter, error("error", "v1"), EventType.DEFAULT)
+        scheduled.single().second(batchWriter)
+        assertThat(written.map(::tagOf)).doesNotContain("message-0", "Message-0")
+        assertThat(written).hasSize(42)
+        written.clear()
+        repeat(30) {
+            val json = webEvent("direct-$it", "action", "v1").apply {
+                add("action", JsonObject().apply {
+                    add("target", JsonObject().apply { addProperty("name", "message") })
+                })
+            }
+            testedWriter.write(batchWriter, action("message", "v1", json.toString()), EventType.DEFAULT)
+        }
+        assertThat(written).hasSize(30)
+    }
 
     // region Helpers
 

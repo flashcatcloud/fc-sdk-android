@@ -30,6 +30,7 @@ import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventBatchWriter
+import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.FeatureStorageConfiguration
 import com.datadog.android.api.storage.NoOpDataWriter
 import com.datadog.android.core.FeatureDataClearListener
@@ -41,9 +42,9 @@ import com.datadog.android.event.EventMapper
 import com.datadog.android.event.MapperSerializer
 import com.datadog.android.event.NoOpEventMapper
 import com.datadog.android.internal.flags.RumFlagEvaluationMessage
-import com.datadog.android.internal.utils.loggableStackTrace
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
+import com.datadog.android.internal.utils.loggableStackTrace
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.privacy.TrackingConsentProviderCallback
 import com.datadog.android.rum.BeforeSamplingCallback
@@ -59,6 +60,7 @@ import com.datadog.android.rum.internal.anr.ANRDetectorRunnable
 import com.datadog.android.rum.internal.crash.CrashBeacon
 import com.datadog.android.rum.internal.crash.JvmCrashPersistence
 import com.datadog.android.rum.internal.crash.JvmCrashPersistence.Companion.withSampledForErrorOf
+import com.datadog.android.rum.internal.crash.LateCrashQueue
 import com.datadog.android.rum.internal.debug.UiRumDebugListener
 import com.datadog.android.rum.internal.domain.InfoProvider
 import com.datadog.android.rum.internal.domain.RumContext
@@ -472,6 +474,8 @@ internal class RumFeature(
         memoryVitalMonitor = NoOpVitalMonitor()
         frameRateVitalMonitor = NoOpVitalMonitor()
 
+        lateCrashExecutor?.shutdownNow()
+        lateCrashExecutor = null
         vitalExecutorService.shutdownNow()
         anrDetectorExecutorService?.shutdownNow()
         anrDetectorRunnable?.stop()
@@ -648,6 +652,8 @@ internal class RumFeature(
             )
         }
         if (newConsent != TrackingConsent.NOT_GRANTED) return
+        crashQueueConsentDenied = true
+        crashQueue?.clear()
         withheldEvents?.let { writer -> withRumWriteScope { writer.dropHeldForConsent() } }
     }
 
@@ -693,7 +699,16 @@ internal class RumFeature(
             ),
             eventMetaSerializer = RumEventMetaSerializer(),
             sdkCore = sdkCore,
-            onCrashWritten = jvmCrashPersistence::onWritten
+            onCrashWritten = jvmCrashPersistence::onWritten,
+            lateCrashSerializer = MapperSerializer(
+                RumEventMapper(
+                    viewEventMapper = configuration.viewEventMapper,
+                    errorEventMapper = configuration.errorEventMapper,
+                    internalLogger = sdkCore.internalLogger,
+                    allowDroppingCrash = true
+                ),
+                RumEventSerializer(sdkCore.internalLogger)
+            )
         )
     }
 
@@ -890,6 +905,79 @@ internal class RumFeature(
                 )
             else -> null
         }
+    }
+
+    private var crashQueue: LateCrashQueue? = null
+    private var lateCrashExecutor: ScheduledExecutorService? = null
+
+    @Volatile private var crashQueueConsentDenied = false
+
+    @Synchronized
+    internal fun lateCrashQueue(): LateCrashQueue? {
+        crashQueue?.let { return it }
+        val core = sdkCore as InternalSdkCore
+        val scope = core.getFeature(Feature.RUM_FEATURE_NAME) ?: return null
+        val store = scope.dataStore
+        val namespace = UUID.nameUUIDFromBytes(
+            "$applicationId:${currentProcessName()}".toByteArray(Charsets.UTF_8)
+        )
+        val executor = core.createScheduledExecutorService("rum-late-crash").also { lateCrashExecutor = it }
+        return LateCrashQueue(
+            store,
+            "late-crashes-$namespace",
+            canWrite = { core.trackingConsent != TrackingConsent.NOT_GRANTED },
+            now = { core.timeProvider.getDeviceTimestampMillis() },
+            scheduleTimeout = { timeout ->
+                val future = executor.schedule(Runnable { timeout() }, 30, TimeUnit.SECONDS)
+                val cancel: () -> Unit = {
+                    future.cancel(false)
+                    Unit
+                }
+                cancel
+            },
+            logFailure = { message, error ->
+                core.internalLogger.log(
+                    InternalLogger.Level.WARN,
+                    InternalLogger.Target.MAINTAINER,
+                    { message },
+                    error
+                )
+            },
+            write = { events, completed ->
+                scope.withWriteContext { _, writeScope ->
+                    try {
+                        writeScope { batch ->
+                            try {
+                                val writer = dataWriter as? RumDataWriter
+                                val allowed = core.trackingConsent != TrackingConsent.NOT_GRANTED
+                                completed(
+                                    allowed && writer != null && events.all {
+                                        writer.writeSerialized(batch, it, EventType.CRASH)
+                                    }
+                                )
+                            } catch (e: Exception) {
+                                core.internalLogger.log(
+                                    InternalLogger.Level.WARN,
+                                    InternalLogger.Target.MAINTAINER,
+                                    { "Late crash batch write failed; retaining data for retry" },
+                                    e
+                                )
+                                completed(false)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        completed(false)
+                    }
+                }
+            }
+        ).also {
+            crashQueue = it
+            if (crashQueueConsentDenied) it.clear()
+        }
+    }
+
+    internal fun resumeLateCrashes() {
+        lateCrashQueue()?.resume()
     }
 
     /**

@@ -102,6 +102,7 @@ internal class WithheldEventWriter(
         val eventType: EventType,
         val heldAtNs: Long,
         val tier: EvictionTier,
+        val actionName: String? = null,
         /** False for a crash larger than the whole budget: held apart from it, see [holdDetail]. */
         val budgeted: Boolean = true
     )
@@ -245,7 +246,10 @@ internal class WithheldEventWriter(
             if (element is ErrorEvent && !isCrash && batchEvent.data.size > BYTES_LIMIT) {
                 return writeOversizedError(writer, sessionId, batchEvent, eventType)
             }
-            holdDetail(viewIdOf(element), batchEvent, eventType, evictionTierOf(element), element is ErrorEvent)
+            holdDetail(
+                viewIdOf(element), batchEvent, eventType, evictionTierOf(element), element is ErrorEvent,
+                if (element is ActionEvent) actionNameOf(batchEvent) else null
+            )
             releaseIfEarned(writer, sessionId, isCrash)
             return true
         }
@@ -290,7 +294,10 @@ internal class WithheldEventWriter(
                 writeOversizedError(writer, sessionId, batchEvent, EventType.DEFAULT)
                 return
             }
-            holdDetail(viewId, batchEvent, EventType.DEFAULT, webEvictionTierOf(type, event, isError), isError)
+            holdDetail(
+                viewId, batchEvent, EventType.DEFAULT, webEvictionTierOf(type, event, isError), isError,
+                if (type == "action") event.stringAt("action", "target", "name") else null
+            )
             releaseIfEarned(writer, sessionId, isCrash = false)
         }
     }
@@ -553,7 +560,8 @@ internal class WithheldEventWriter(
         batchEvent: RawBatchEvent,
         eventType: EventType,
         tier: EvictionTier,
-        isError: Boolean
+        isError: Boolean,
+        actionName: String? = null
     ) {
         val size = batchEvent.data.size
         val oversized = size > BYTES_LIMIT
@@ -568,11 +576,19 @@ internal class WithheldEventWriter(
                 eventType = eventType,
                 heldAtNs = elapsedTimeNs(),
                 tier = if (oversized) EvictionTier.KEPT else tier,
-                budgeted = !oversized
+                budgeted = !oversized,
+                actionName = actionName
             )
         )
         if (!oversized) bytes += size
         prune()
+        if (actionName != null) {
+            while (details.count { it.actionName == actionName } > SAME_ACTION_LIMIT) {
+                evictAt(details.indexOfFirst { it.actionName == actionName })
+            }
+            // Removing the last detail of an old view must also release its view budget.
+            prune()
+        }
         while (details.size > EVENTS_LIMIT || bytes > BYTES_LIMIT) {
             if (!evictOne()) break
         }
@@ -746,6 +762,7 @@ internal class WithheldEventWriter(
         /** Memory bound on everything but views. Above it the least valuable events go first. */
         internal const val BYTES_LIMIT = 64 * 1024
         internal const val EVENTS_LIMIT = 200
+        internal const val SAME_ACTION_LIMIT = 20
 
         /**
          * Views are the containers their events hang from, so they are kept out of the budget above;
@@ -801,6 +818,14 @@ internal class WithheldEventWriter(
          */
         internal fun computeReleaseDelayMs(sessionId: String): Long =
             sessionId.hashCode().toLong().absoluteValue % RELEASE_MAX_DELAY_MS
+
+        /** Use the serialized name: an event mapper may rename the action. */
+        private fun actionNameOf(event: RawBatchEvent): String? = try {
+            JsonParser.parseString(String(event.data, Charsets.UTF_8)).asJsonObject
+                .stringAt("action", "target", "name")
+        } catch (_: RuntimeException) {
+            null
+        }
 
         private fun sessionIdOf(element: Any): String? = when (element) {
             is ViewEvent -> element.session.id

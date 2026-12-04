@@ -21,7 +21,8 @@ internal class RumDataWriter(
     internal val eventSerializer: Serializer<Any>,
     private val eventMetaSerializer: Serializer<RumEventMeta>,
     private val sdkCore: InternalSdkCore,
-    private val onCrashWritten: (RawBatchEvent) -> Unit = {}
+    private val onCrashWritten: (RawBatchEvent) -> Unit = {},
+    private val lateCrashSerializer: Serializer<Any> = eventSerializer
 ) : DataWriter<Any> {
 
     // region DataWriter
@@ -70,6 +71,20 @@ internal class RumDataWriter(
         } else {
             RawBatchEvent(data = byteArray)
         }
+    }
+
+    /** No side effects on the live last-view slot; exceptions leave the incident retryable. */
+    internal fun serializeLateCrash(element: Any, allowDropping: Boolean = false): RawBatchEvent? {
+        val serializer = if (allowDropping) lateCrashSerializer else eventSerializer
+        val data = serializer.serialize(element)?.toByteArray(Charsets.UTF_8) ?: return null
+        val metadata = if (element is ViewEvent) {
+            eventMetaSerializer.serialize(
+                RumEventMeta.View(element.view.id, element.dd.documentVersion, element.view.accessibility != null)
+            )?.toByteArray(Charsets.UTF_8)
+        } else {
+            null
+        }
+        return RawBatchEvent(data, metadata ?: EMPTY_BYTE_ARRAY)
     }
 
     /** FLASHCAT FORK - writes an event [serialize] already produced. */

@@ -5,6 +5,7 @@
  */
 
 #include <string>
+#include <unistd.h>
 #include "greatest/greatest.h"
 #include "datadog-native-lib.h"
 
@@ -35,6 +36,8 @@ TEST test_will_serialise_the_crash_log(void) {
             .append(to_string(fake_timestamp))
             .append(",\"time_since_app_start_ms\":")
             .append(to_string(fake_timestamp - fake_app_start_timestamp))
+            .append(",\"process_id\":")
+            .append(to_string(getpid()))
             .append(",\"signal_name\":")
             .append("\"")
             .append(fake_signal_name)
