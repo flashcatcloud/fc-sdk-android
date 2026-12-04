@@ -917,7 +917,7 @@ internal class RumFeature(
         crashQueue?.let { return it }
         val core = sdkCore as InternalSdkCore
         val scope = core.getFeature(Feature.RUM_FEATURE_NAME) ?: return null
-        val store = scope.dataStore ?: return null
+        val store = scope.dataStore
         val namespace = UUID.nameUUIDFromBytes(
             "$applicationId:${currentProcessName()}".toByteArray(Charsets.UTF_8)
         )
