@@ -171,7 +171,14 @@ private fun Project.basePublishingConfig(
         }
     }
 
-    // Manual signing configuration
+    // Snapshots go directly to the snapshot repository, which does not require signatures.
+    // Do not attach signing artifacts: marking signing as optional would still publish them
+    // when CI provides a key, including the checksums Gradle generates for each signature.
+    if (AndroidConfig.VERSION.name.endsWith("-SNAPSHOT")) {
+        return
+    }
+
+    // Manual signing configuration for releases
     val signingExtension = extensions.findByType(SigningExtension::class)
     if (signingExtension == null) {
         logger.error("Missing signing extension for $projectName")
