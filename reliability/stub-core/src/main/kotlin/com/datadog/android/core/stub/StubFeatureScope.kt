@@ -57,6 +57,9 @@ internal class StubFeatureScope(
 
     // region FeatureScope
 
+    // Feature initialization may read persisted state; the delegated Mockito mock returns null.
+    override val dataStore = StubDataStoreHandler()
+
     override fun withWriteContext(
         withFeatureContexts: Set<String>,
         callback: (DatadogContext, EventWriteScope) -> Unit
