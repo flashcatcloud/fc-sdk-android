@@ -1,10 +1,21 @@
 name: Publish SDK
+run-name: 发布 SDK ${{ inputs.version || github.ref_name }}
 
 on:
   push:
     tags:
       - "v*" # 打正式版 tag：签名后打成 Maven 仓库 zip，挂到 GitHub Release，不发 Maven Central
-  workflow_dispatch: # Actions 页面手动触发：选 tag 提交正式版到 Maven Central，选分支发快照版
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '正式版本号（例如 0.7.7，不带 v；CHANGELOG 中须有对应版本说明）'
+        required: true
+        type: string
+
+# Serialize releases so two manual runs cannot submit the same version concurrently.
+concurrency:
+  group: sdk-publish
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -17,6 +28,8 @@ jobs:
     # limit would kill legitimately-slow publishes. A hang only wastes the extra
     # minutes (free on this public repo), so we err loose.
     timeout-minutes: 90
+    outputs:
+      version: ${{ steps.release.outputs.version }}
 
     steps:
       - name: Checkout code
@@ -24,15 +37,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Extract release notes from changelog
-        if: github.ref_type == 'tag' # tag push (zip + Release) and manual Maven Central run from a tag
+      - name: Validate release version and changelog
+        id: release
         env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          VERSION="${TAG#v}"
-          bash .github/scripts/extract-release-notes.sh \
-            --changelog CHANGELOG.md --version "${VERSION}" --level 1 \
-            --output "${RUNNER_TEMP}/release-changelog.md"
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: python3 .github/scripts/prepare-release.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -129,15 +138,11 @@ jobs:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSWORD: ${{ secrets.GPG_PASSPHRASE }}
         run: |
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            echo "📦 Publishing release version to Maven Central (from tag: ${{ github.ref_name }})"
-          else
-            echo "📦 Publishing snapshot version to Maven Central (from branch: ${{ github.ref_name }})"
-          fi
+          echo "📦 Submitting release ${FLASHCAT_RELEASE_VERSION} to Maven Central"
 
           ./gradlew publishAllPublicationsToMavenCentralRepository --no-daemon --stacktrace
 
-          echo "✅ Publishing completed"
+          echo "✅ Release ${FLASHCAT_RELEASE_VERSION} submitted; publish it in Central Portal"
 
   notify-success:
     needs: publish
@@ -149,18 +154,14 @@ jobs:
 
       - name: Determine version type
         id: version
+        env:
+          RELEASE_VERSION: ${{ needs.publish.outputs.version }}
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-              echo "type=正式版，已提交到 Maven Central（需在 Portal 手动发布）" >> $GITHUB_OUTPUT
-              echo "version=${{ github.ref_name }}" >> $GITHUB_OUTPUT
-            else
-              echo "type=快照版，已发布到 Maven Central" >> $GITHUB_OUTPUT
-              echo "version=${{ github.ref_name }}-SNAPSHOT" >> $GITHUB_OUTPUT
-            fi
+          echo "version=${RELEASE_VERSION:-版本校验未通过}" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "type=正式版，已提交到 Maven Central（需在 Portal 手动发布）" >> "$GITHUB_OUTPUT"
           else
-            echo "type=正式版，Maven 仓库 zip 已挂到 GitHub Release" >> $GITHUB_OUTPUT
-            echo "version=${{ github.ref_name }}" >> $GITHUB_OUTPUT
+            echo "type=正式版，Maven 仓库 zip 已挂到 GitHub Release" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Notify deployment success
@@ -203,18 +204,14 @@ jobs:
 
       - name: Determine version type
         id: version
+        env:
+          RELEASE_VERSION: ${{ needs.publish.outputs.version }}
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-              echo "type=正式版，已提交到 Maven Central（需在 Portal 手动发布）" >> $GITHUB_OUTPUT
-              echo "version=${{ github.ref_name }}" >> $GITHUB_OUTPUT
-            else
-              echo "type=快照版，已发布到 Maven Central" >> $GITHUB_OUTPUT
-              echo "version=${{ github.ref_name }}-SNAPSHOT" >> $GITHUB_OUTPUT
-            fi
+          echo "version=${RELEASE_VERSION:-版本校验未通过}" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "type=正式版，提交 Maven Central 失败" >> "$GITHUB_OUTPUT"
           else
-            echo "type=正式版，Maven 仓库 zip 已挂到 GitHub Release" >> $GITHUB_OUTPUT
-            echo "version=${{ github.ref_name }}" >> $GITHUB_OUTPUT
+            echo "type=正式版，构建 Maven 仓库 zip 失败" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Notify deployment failure
