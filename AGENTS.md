@@ -22,5 +22,7 @@ Heading: `# X.Y.Z / YYYY-MM-DD` (a level-1 heading).
 `.github/workflows/publish-maven.yml`:
 
 - **Push a `vX.Y.Z` tag** → builds the signed Maven repository zip and attaches it to the GitHub Release. The Release body is the `CHANGELOG.md` section followed by the install guide from `.github/release-notes/maven-repo-zip.md`. Nothing is sent to Maven Central.
-- **Run the workflow manually from that tag** (Actions → Publish SDK) → submits the release to Maven Central. The `CHANGELOG.md` section is checked here too, so this run also fails without notes.
-- **Run it manually from a branch** → publishes a snapshot. No release notes are needed.
+- **Run the workflow manually** (Actions → Publish SDK → Run workflow) → select `publish` and enter the required formal version, such as `0.7.7` (no `v` prefix or `-SNAPSHOT` suffix). The selected commit is built and submitted to Maven Central with that version. Confirm publication in Central Portal after the upload succeeds. This does not create a tag or GitHub Release.
+- Before a manual run, prepare exactly one non-empty `# X.Y.Z / YYYY-MM-DD` section in `CHANGELOG.md` for the entered version. Missing notes, invalid versions, a conflicting existing tag, or an already published core POM stop the run before building. Central performs the final validation for staged or partially published versions.
+- When manually selecting an existing tag, enter its matching version. A tag from before the version-input workflow change still uses the workflow stored at that tag; use the updated `publish` branch for the new input flow.
+- Manual runs never fall back to a snapshot. Local development without an explicit release version keeps the existing snapshot configuration. Tests, artifacts and notifications use the same resolved release version.

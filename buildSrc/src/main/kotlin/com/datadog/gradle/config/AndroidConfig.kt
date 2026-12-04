@@ -9,7 +9,6 @@ package com.datadog.gradle.config
 import com.android.build.api.dsl.CompileOptions
 import com.android.build.gradle.LibraryExtension
 import com.datadog.gradle.plugin.licenses.DependencyLicensesExtension
-import com.datadog.gradle.utils.Version
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 
@@ -20,53 +19,13 @@ object AndroidConfig {
     const val MIN_SDK_FOR_AUTO = 29
     const val BUILD_TOOLS_VERSION = "36.0.0"
 
-    /**
-     * Determine version based on CI environment variables (GitHub Actions)
-     * - Tag (GITHUB_REF_TYPE == "tag") → Release version parsed from tag (e.g., v0.5.0 -> 0.5.0)
-     * - Anything else, including a manual workflow run on a branch and local builds → the snapshot
-     *   version below
-     */
-    val VERSION = determineVersion()
-
-    private fun determineVersion(): Version {
-        // Check GitHub Actions variables
-        val githubRefType = System.getenv("GITHUB_REF_TYPE")
-        val githubRefName = System.getenv("GITHUB_REF_NAME")
-
-        return when {
-            // GitHub Actions: ref type is tag and ref name starts with 'v'
-            githubRefType == "tag" && githubRefName?.startsWith("v") == true -> {
-                parseVersionFromTag(githubRefName)
-            }
-            // Local development or other branches → Snapshot
-            //
-            // Keep this ahead of the latest release. Maven orders 0.5.0 above
-            // 0.4.0-SNAPSHOT, so a snapshot numbered below a published version loses
-            // conflict resolution to it: a module asking for the snapshot silently gets
-            // the release instead, and any API that only exists in the snapshot is gone
-            // at runtime. That cost us a long debugging session on the Flutter plugin,
-            // where 0.4.0-SNAPSHOT -> 0.4.1 turned a new entry point into a
-            // NoSuchMethodError that the Dart side swallowed into a RUM error.
-            //
-            // So: bump this to the next unreleased minor whenever a release goes out.
-            else -> {
-                Version(0, 6, 0, Version.Type.Snapshot)
-            }
-        }
-    }
-
-    private fun parseVersionFromTag(tag: String): Version {
-        // Remove 'v' prefix if present (e.g., v0.3.0 -> 0.3.0)
-        val versionString = tag.removePrefix("v").trim()
-        val parts = versionString.split(".")
-
-        return Version(
-            major = parts.getOrNull(0)?.toIntOrNull() ?: 0,
-            minor = parts.getOrNull(1)?.toIntOrNull() ?: 0,
-            hotfix = parts.getOrNull(2)?.toIntOrNull() ?: 0,
-            type = Version.Type.Release
-        )
-    }
+    // The manual release workflow exports the validated input before any Gradle invocation.
+    val VERSION = resolveSdkVersion(
+        releaseVersion = System.getenv("FLASHCAT_RELEASE_VERSION"),
+        githubRefType = System.getenv("GITHUB_REF_TYPE"),
+        githubRefName = System.getenv("GITHUB_REF_NAME"),
+        githubEventName = System.getenv("GITHUB_EVENT_NAME")
+    )
 }
 
 // TODO RUM-628 Switch to Java 17 bytecode
