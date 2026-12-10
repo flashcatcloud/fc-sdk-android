@@ -15,6 +15,7 @@ internal class CrashReportsFeature(private val sdkCore: FeatureSdkCore) : Featur
 
     internal val initialized = AtomicBoolean(false)
     internal var originalUncaughtExceptionHandler = Thread.getDefaultUncaughtExceptionHandler()
+    private var ourUncaughtExceptionHandler: Thread.UncaughtExceptionHandler? = null
 
     // region Feature
 
@@ -38,14 +39,18 @@ internal class CrashReportsFeature(private val sdkCore: FeatureSdkCore) : Featur
         appContext: Context
     ) {
         originalUncaughtExceptionHandler = Thread.getDefaultUncaughtExceptionHandler()
-        DatadogExceptionHandler(
+        ourUncaughtExceptionHandler = DatadogExceptionHandler(
             sdkCore = sdkCore,
             appContext = appContext
-        ).register()
+        ).apply { register() }
     }
 
     private fun resetOriginalExceptionHandler() {
-        Thread.setDefaultUncaughtExceptionHandler(originalUncaughtExceptionHandler)
+        // Another SDK instance or the host app may have installed its handler after ours: keep it.
+        if (Thread.getDefaultUncaughtExceptionHandler() === ourUncaughtExceptionHandler) {
+            Thread.setDefaultUncaughtExceptionHandler(originalUncaughtExceptionHandler)
+        }
+        ourUncaughtExceptionHandler = null
     }
 
     // endregion
