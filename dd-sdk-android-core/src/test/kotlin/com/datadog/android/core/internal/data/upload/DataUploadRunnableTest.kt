@@ -559,6 +559,69 @@ internal class DataUploadRunnableTest {
         verify(mockThreadPoolExecutor).schedule(testedRunnable, fakeDelayUntilNextUploadMs, TimeUnit.MILLISECONDS)
     }
 
+    // region failures
+
+    @Test
+    fun `M schedule next upload W run() { storage throws }`() {
+        // Given
+        val fakeException = IllegalStateException("corrupted storage")
+        whenever(mockStorage.readNextBatch()) doAnswer { throw fakeException }
+
+        // When
+        testedRunnable.run()
+
+        // Then
+        verify(mockUploadSchedulerStrategy).getMsDelayUntilNextUpload(fakeFeatureName, 0, null, fakeException)
+        verify(mockThreadPoolExecutor).schedule(testedRunnable, fakeDelayUntilNextUploadMs, TimeUnit.MILLISECONDS)
+        verify(mockInternalLogger).log(
+            eq(InternalLogger.Level.ERROR),
+            eq(listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY)),
+            any(),
+            eq(fakeException),
+            eq(false),
+            eq(null)
+        )
+    }
+
+    @Test
+    fun `M schedule next upload W run() { uploader throws }`(
+        @Forgery batch: List<RawBatchEvent>
+    ) {
+        // Given
+        val batchId = mock<BatchId>()
+        val fakeException = IllegalArgumentException("broken request")
+        whenever(mockStorage.readNextBatch()) doReturn BatchData(batchId, batch, null)
+        whenever(mockDataUploader.upload(fakeContext, batch, null, batchId)) doAnswer { throw fakeException }
+
+        // When
+        testedRunnable.run()
+
+        // Then
+        verify(mockStorage, never()).confirmBatchRead(any(), any(), any())
+        verify(mockUploadSchedulerStrategy).getMsDelayUntilNextUpload(fakeFeatureName, 0, null, fakeException)
+        verify(mockThreadPoolExecutor).schedule(testedRunnable, fakeDelayUntilNextUploadMs, TimeUnit.MILLISECONDS)
+    }
+
+    @Test
+    fun `M schedule next upload with fallback delay W run() { scheduler strategy throws }`() {
+        // Given
+        val fakeException = IllegalStateException("broken strategy")
+        whenever(mockUploadSchedulerStrategy.getMsDelayUntilNextUpload(any(), any(), anyOrNull(), anyOrNull()))
+            .doAnswer { throw fakeException }
+
+        // When
+        testedRunnable.run()
+
+        // Then
+        verify(mockThreadPoolExecutor).schedule(
+            testedRunnable,
+            DataUploadRunnable.FALLBACK_UPLOAD_DELAY_MS,
+            TimeUnit.MILLISECONDS
+        )
+    }
+
+    // endregion
+
     // region maxBatchesPerJob
 
     @Test
