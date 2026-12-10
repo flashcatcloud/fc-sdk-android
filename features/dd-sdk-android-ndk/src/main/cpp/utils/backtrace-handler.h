@@ -24,5 +24,10 @@ bool generate_backtrace(char *backtrace_ptr, size_t start_index, size_t max_size
 
 #ifdef __cplusplus
 }
+
+#include <string>
+
+// Copies at most max_size - 1 characters and always NUL-terminates within max_size bytes.
+bool copyString(const std::string &str, char *ptr, size_t max_size);
 #endif
 #endif

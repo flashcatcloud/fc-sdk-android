@@ -14,14 +14,15 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.internal.monitor.AdvancedRumMonitor
 import com.datadog.android.rum.tracking.TrackingStrategy
-import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class MainLooperLongTaskStrategy(internal val thresholdMs: Long) : Printer, TrackingStrategy {
 
     private val thresholdNS = TimeUnit.MILLISECONDS.toNanos(thresholdMs)
-    private var startUptimeNs: Long = 0L
+    @Volatile
+    private var startUptimeNs: Long = NO_START
     private var target: String = ""
     private lateinit var sdkCore: SdkCore
 
@@ -29,15 +30,17 @@ internal class MainLooperLongTaskStrategy(internal val thresholdMs: Long) : Prin
 
     override fun register(sdkCore: SdkCore, context: Context) {
         this.sdkCore = sdkCore
+        startUptimeNs = NO_START
         if (CompositePrinter.isRegistered.compareAndSet(false, true)) {
             // not in the class constructor to make setup easier for tests
             Looper.getMainLooper().setMessageLogging(CompositePrinter)
         }
-        CompositePrinter.registeredPrinters.add(this)
+        CompositePrinter.add(this)
     }
 
     override fun unregister(context: Context?) {
-        CompositePrinter.registeredPrinters.remove(this)
+        CompositePrinter.remove(this)
+        startUptimeNs = NO_START
     }
 
     // endregion
@@ -84,7 +87,10 @@ internal class MainLooperLongTaskStrategy(internal val thresholdMs: Long) : Prin
             target = message.substring(PREFIX_START_LENGTH)
             startUptimeNs = now
         } else if (message.startsWith(PREFIX_END)) {
-            val durationNs = now - startUptimeNs
+            val startNs = startUptimeNs
+            startUptimeNs = NO_START
+            if (startNs == NO_START) return
+            val durationNs = now - startNs
             if (durationNs > thresholdNS && this::sdkCore.isInitialized) {
                 (GlobalRumMonitor.get(sdkCore) as? AdvancedRumMonitor)?.addLongTask(durationNs, target)
             }
@@ -97,11 +103,30 @@ internal class MainLooperLongTaskStrategy(internal val thresholdMs: Long) : Prin
         private const val PREFIX_START = ">>>>> Dispatching to "
         private const val PREFIX_END = "<<<<< Finished to "
         private const val PREFIX_START_LENGTH = PREFIX_START.length
+        private const val NO_START = -1L
     }
 
     internal object CompositePrinter : Printer {
         val isRegistered = AtomicBoolean(false)
-        val registeredPrinters = CopyOnWriteArraySet<Printer>()
+
+        // Compared by identity: strategies with the same threshold are equal but belong to different SDK instances.
+        val registeredPrinters = CopyOnWriteArrayList<Printer>()
+
+        fun add(printer: Printer) {
+            synchronized(registeredPrinters) {
+                if (registeredPrinters.none { it === printer }) {
+                    registeredPrinters.add(printer)
+                }
+            }
+        }
+
+        fun remove(printer: Printer) {
+            synchronized(registeredPrinters) {
+                registeredPrinters.indexOfFirst { it === printer }
+                    .takeIf { it >= 0 }
+                    ?.let { registeredPrinters.removeAt(it) }
+            }
+        }
 
         override fun println(x: String?) {
             registeredPrinters.forEach { it.println(x) }

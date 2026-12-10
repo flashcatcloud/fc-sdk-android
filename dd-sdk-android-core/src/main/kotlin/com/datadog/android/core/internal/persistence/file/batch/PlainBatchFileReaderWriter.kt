@@ -129,13 +129,17 @@ internal class PlainBatchFileReaderWriter(
         var remaining = inputLength
         file.inputStream().buffered().use {
             while (remaining > 0) {
-                val metaReadResult = readBlock(it, BlockType.META)
+                val metaReadResult = readBlock(it, BlockType.META, remaining - HEADER_SIZE_BYTES)
                 if (metaReadResult.data == null) {
                     remaining -= metaReadResult.bytesRead
                     break
                 }
 
-                val eventReadResult = readBlock(it, BlockType.EVENT)
+                val eventReadResult = readBlock(
+                    it,
+                    BlockType.EVENT,
+                    remaining - metaReadResult.bytesRead - HEADER_SIZE_BYTES
+                )
                 remaining -= metaReadResult.bytesRead + eventReadResult.bytesRead
 
                 if (eventReadResult.data == null) break
@@ -157,7 +161,11 @@ internal class PlainBatchFileReaderWriter(
 
     @Suppress("ReturnCount")
     @Throws(IOException::class)
-    private fun readBlock(stream: InputStream, expectedBlockType: BlockType): BlockReadResult {
+    private fun readBlock(
+        stream: InputStream,
+        expectedBlockType: BlockType,
+        maxDataSize: Int
+    ): BlockReadResult {
         @Suppress("UnsafeThirdPartyFunctionCall") // allocation size is always positive
         val headerBuffer = ByteBuffer.allocate(HEADER_SIZE_BYTES)
 
@@ -190,6 +198,16 @@ internal class PlainBatchFileReaderWriter(
         }
 
         val dataSize = headerBuffer.int
+        if (dataSize < 0 || dataSize > maxDataSize) {
+            internalLogger.log(
+                InternalLogger.Level.ERROR,
+                listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+                { ERROR_INVALID_BLOCK_SIZE.format(Locale.US, expectedBlockType.name, dataSize, maxDataSize) }
+            )
+            return BlockReadResult(null, headerReadBytes)
+        }
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // dataSize is checked against the remaining file size
         val dataBuffer = ByteArray(dataSize)
 
         @Suppress("UnsafeThirdPartyFunctionCall") // method declares throwing IOException
@@ -267,6 +285,8 @@ internal class PlainBatchFileReaderWriter(
         internal const val ERROR_WRITE = "Unable to write data to file: %s"
         internal const val ERROR_READ = "Unable to read data from file: %s"
 
+        internal const val ERROR_INVALID_BLOCK_SIZE =
+            "Block(%s) has an invalid data size=%d, at most %d bytes are left in the file."
         internal const val WARNING_NOT_ALL_DATA_READ =
             "File %s is probably corrupted, not all content was read."
     }

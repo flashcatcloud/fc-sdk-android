@@ -37,6 +37,7 @@ import org.mockito.kotlin.isA
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
@@ -56,7 +57,7 @@ internal class MainLooperLongTaskStrategyTest : ObjectTest<MainLooperLongTaskStr
 
     lateinit var stubTimeProvider: StubTimeProvider
 
-    @LongForgery(min = 0L)
+    @LongForgery(min = 0L, max = Long.MAX_VALUE / 4)
     var fakeElapsedTimeNs = 0L
 
     @BeforeEach
@@ -140,6 +141,92 @@ internal class MainLooperLongTaskStrategyTest : ObjectTest<MainLooperLongTaskStr
 
         // Then
         verifyNoInteractions(rumMonitor.mockInstance)
+    }
+
+    @Test
+    fun `M not report long task W print() { end without start }`(
+        @LongForgery(min = TEST_THRESHOLD_NS + 1, max = Long.MAX_VALUE / 4) fakeElapsedSinceBootNs: Long,
+        @StringForgery target: String,
+        @StringForgery callback: String
+    ) {
+        // Given
+        stubTimeProvider.elapsedTimeNs += fakeElapsedSinceBootNs
+
+        // When
+        testedPrinter.println("<<<<< Finished to $target $callback")
+
+        // Then
+        verifyNoInteractions(rumMonitor.mockInstance)
+    }
+
+    @Test
+    fun `M report long task once W print() { repeated end }`(
+        @LongForgery(min = TEST_THRESHOLD_NS + 1, max = Long.MAX_VALUE / 4) fakeDurationNs: Long,
+        @StringForgery target: String,
+        @StringForgery callback: String,
+        @IntForgery what: Int
+    ) {
+        // When
+        testedPrinter.println(">>>>> Dispatching to $target $callback: $what")
+        stubTimeProvider.elapsedTimeNs += fakeDurationNs
+        testedPrinter.println("<<<<< Finished to $target $callback")
+        stubTimeProvider.elapsedTimeNs += fakeDurationNs
+        testedPrinter.println("<<<<< Finished to $target $callback")
+
+        // Then
+        verify(rumMonitor.mockInstance as AdvancedRumMonitor)
+            .addLongTask(fakeDurationNs, "$target $callback: $what")
+        verifyNoMoreInteractions(rumMonitor.mockInstance)
+    }
+
+    @Test
+    fun `M not report long task W print() { start before re-register }`(
+        @LongForgery(min = TEST_THRESHOLD_NS + 1) fakeDurationNs: Long,
+        @StringForgery target: String,
+        @StringForgery callback: String,
+        @IntForgery what: Int
+    ) {
+        // Given
+        testedPrinter.println(">>>>> Dispatching to $target $callback: $what")
+        testedPrinter.unregister(mock())
+        stubTimeProvider.elapsedTimeNs += fakeDurationNs
+        testedPrinter.register(rumMonitor.mockSdkCore, mock())
+
+        // When
+        testedPrinter.println("<<<<< Finished to $target $callback")
+
+        // Then
+        verifyNoInteractions(rumMonitor.mockInstance)
+    }
+
+    @Test
+    fun `M keep both printers W register() { equal strategies }`() {
+        // Given
+        val otherPrinter = MainLooperLongTaskStrategy(TEST_THRESHOLD_MS)
+
+        // When
+        otherPrinter.register(rumMonitor.mockSdkCore, mock())
+
+        // Then
+        assertThat(MainLooperLongTaskStrategy.CompositePrinter.registeredPrinters)
+            .hasSize(2)
+            .anyMatch { it === testedPrinter }
+            .anyMatch { it === otherPrinter }
+    }
+
+    @Test
+    fun `M only remove the unregistered printer W unregister() { equal strategies }`() {
+        // Given
+        val otherPrinter = MainLooperLongTaskStrategy(TEST_THRESHOLD_MS)
+        otherPrinter.register(rumMonitor.mockSdkCore, mock())
+
+        // When
+        otherPrinter.unregister(mock())
+
+        // Then
+        assertThat(MainLooperLongTaskStrategy.CompositePrinter.registeredPrinters)
+            .hasSize(1)
+            .allMatch { it === testedPrinter }
     }
 
     override fun createInstance(forge: Forge): MainLooperLongTaskStrategy {
