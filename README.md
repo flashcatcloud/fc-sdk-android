@@ -12,6 +12,10 @@ See the dedicated [Flashcat Android Log Collection documentation][1] to learn ho
 
 See the dedicated [Flashcat Android RUM Collection documentation][2] to learn how to send RUM data from your Android or Android TV application to Flashcat.
 
+### OkHttp version
+
+The SDK does not bring its own OkHttp: it uses the version your application depends on, both to upload data and in `dd-sdk-android-okhttp`. Any version from 4.9.0 works, but use OkHttp 4.12.1 or newer (4.x), or 5.5.1 or newer (5.x): these versions block 8 compromised eMudhra intermediate certificates. Devices with Google Play Services already received this block from Google; the OkHttp update protects devices without them (for example AOSP-based devices and devices sold in mainland China).
+
 ## Log Integrations
 
 ### Timber

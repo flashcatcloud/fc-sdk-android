@@ -1,3 +1,7 @@
+# Unreleased
+
+* [DOCS] Document the recommended OkHttp version. The SDK uses your application's OkHttp, for its own uploads and in `dd-sdk-android-okhttp`; use OkHttp 4.12.1 or newer (4.x), or 5.5.1 or newer (5.x), which block 8 compromised eMudhra intermediate certificates on devices without Google Play Services. OkHttp 4.9.0 and newer keep working, no code change is required.
+
 # 0.7.7 / 2026-12-04
 
 * [FIX] RUM: move queued crashes older than 23 hours to stable standalone session/view identities, including view metadata; bound stalled handoff operations with a timeout and ignore late callbacks. Retry an unretained native crash when pending deliveries free capacity, clean abandoned handoff temporary files, and remember consent withdrawal before the RUM retry queue is created.
