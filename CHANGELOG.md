@@ -6,6 +6,7 @@
 * [IMPROVEMENT] Internal API: `FeatureScope.getWriteContextSync` is replaced by `FeatureScope.withWriteContextSync`, which runs the callback on the context thread and returns whether it ran. This API is marked `@InternalApi` and is not meant for apps.
 
 ---
+* [DOCS] Document the recommended OkHttp version. The SDK uses your application's OkHttp, for its own uploads and in `dd-sdk-android-okhttp`; use OkHttp 4.12.1 or newer (4.x), or 5.5.1 or newer (5.x), which block 8 compromised eMudhra intermediate certificates on devices without Google Play Services. OkHttp 4.9.0 and newer keep working, no code change is required.
 
 # 0.7.7 / 2026-12-04
 
