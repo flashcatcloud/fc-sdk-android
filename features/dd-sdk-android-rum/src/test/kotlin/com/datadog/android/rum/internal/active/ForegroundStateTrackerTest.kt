@@ -16,6 +16,8 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 internal class ForegroundStateTrackerTest {
     private val initialProcessImportance = DdRumContentProvider.processImportance
@@ -23,6 +25,21 @@ internal class ForegroundStateTrackerTest {
     @AfterEach
     fun `tear down`() {
         DdRumContentProvider.processImportance = initialProcessImportance
+    }
+
+    @Test
+    fun `crash snapshot is available while a lifecycle listener holds the tracker lock`() {
+        val activity: Activity = mock()
+        ForegroundStateTracker.onActivityStarted(activity)
+        try {
+            synchronized(ForegroundStateTracker) {
+                val read = FutureTask { ForegroundStateTracker.isInBackground() }
+                Thread(read).start()
+                assertThat(read.get(2, TimeUnit.SECONDS)).isFalse()
+            }
+        } finally {
+            ForegroundStateTracker.onActivityStopped(activity)
+        }
     }
 
     @Test
@@ -199,5 +216,6 @@ internal fun resetForegroundStateTracker() {
     type.getStaticValue<ForegroundStateTracker, MutableSet<*>>("started").clear()
     type.getStaticValue<ForegroundStateTracker, MutableSet<*>>("pending").clear()
     type.setStaticValue("foreground", false)
+    type.setStaticValue("visibleOrPending", false)
     type.setStaticValue("backgroundTransitions", 0)
 }

@@ -284,6 +284,7 @@ internal class DatadogLateCrashReporterTest {
                 "crashId" to fakeCrashId,
                 "beaconStatus" to "sent",
                 "beaconDuration" to 105L,
+                "inForeground" to true,
                 "crashDate" to 1_700_000_000_123L
             ),
             mockRumWriter
@@ -293,6 +294,7 @@ internal class DatadogLateCrashReporterTest {
         argumentCaptor<Any> {
             verify(mockRumWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
             val error = allValues.filterIsInstance<ErrorEvent>().single()
+            assertThat(error.view.inForeground).isTrue()
             assertThat(error.error.id).isEqualTo(fakeCrashId)
             assertThat(error.error.beacon).isEqualTo(ErrorEvent.Beacon(status = "sent", duration = 105L))
             assertThat(error.error.timeSinceAppStart).isEqualTo(4_000L)
@@ -335,7 +337,9 @@ internal class DatadogLateCrashReporterTest {
         // Then - the crash and the view, unlike a collected session's view this old
         argumentCaptor<Any> {
             verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
-            assertThat(firstValue).isInstanceOf(ErrorEvent::class.java)
+            val error = firstValue as ErrorEvent
+            assertThat(error.session.sampled).isFalse()
+            assertThat(error.view.inForeground).isNull()
             assertThat((secondValue as ViewEvent).session.sampledForError).isTrue
         }
     }
@@ -1590,6 +1594,23 @@ internal class DatadogLateCrashReporterTest {
     // region crash with no usable last view
 
     @Test
+    fun `M report persisted background flag and sampling W native crash without a view`() {
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, "app", 100f, sampledForError = false)
+        val event = ndkCrash(fakeCurrentTimeMs, lastViewEvent = null) + ("inForeground" to false)
+
+        testedHandler.handleNdkCrashEvent(event, mockRumWriter)
+
+        argumentCaptor<Any> {
+            verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            val error = firstValue as ErrorEvent
+            val json = error.toJson().asJsonObject
+            assertThat(json.getAsJsonObject("view").get("in_foreground").asBoolean).isFalse()
+            assertThat(json.getAsJsonObject("session").get("sampled").asBoolean).isTrue()
+            assertThat((secondValue as ViewEvent).view.name).isEqualTo("Background")
+        }
+    }
+
+    @Test
     fun `M report in a sampled session of its own W handleNdkCrashEvent() { no last view }`(
         @LongForgery(min = 1, max = 1_000_000_000_000L) fakeTimestamp: Long,
         @StringForgery fakeApplicationId: String,
@@ -1607,6 +1628,8 @@ internal class DatadogLateCrashReporterTest {
             verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
             val error = firstValue as ErrorEvent
             val view = secondValue as ViewEvent
+            assertThat(error.session.sampled).isTrue()
+            assertThat(error.view.inForeground).isNull()
             assertThat(view.view.name).isEqualTo("ApplicationLaunch")
             assertThat(view.view.url).isEqualTo("com/datadog/application-launch/view")
             assertThat(view.view.crash?.count).isEqualTo(1)
@@ -1998,6 +2021,8 @@ internal class DatadogLateCrashReporterTest {
             }
             val error = firstValue as ErrorEvent
             val view = secondValue as ViewEvent
+            assertThat(error.view.inForeground).isTrue()
+            assertThat(error.session.sampled).isTrue()
             assertThat(error.error.category).isEqualTo(ErrorEvent.Category.ANR)
             assertThat(error.session.id).isEqualTo(view.session.id)
             assertThat(view.view.name).isEqualTo("ApplicationLaunch")
@@ -2023,6 +2048,7 @@ internal class DatadogLateCrashReporterTest {
         argumentCaptor<Any> {
             verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
             val view = secondValue as ViewEvent
+            assertThat((firstValue as ErrorEvent).view.inForeground).isFalse()
             assertThat(view.view.name).isEqualTo("Background")
             assertThat(view.view.url).isEqualTo("com/datadog/background/view")
         }

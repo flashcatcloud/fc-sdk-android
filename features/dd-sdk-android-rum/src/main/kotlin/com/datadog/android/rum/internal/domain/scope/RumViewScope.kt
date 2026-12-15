@@ -788,7 +788,8 @@ internal open class RumViewScope(
                 view = ErrorEvent.ErrorEventView(
                     id = rumContext.viewId.orEmpty(),
                     name = rumContext.viewName,
-                    url = rumContext.viewUrl.orEmpty()
+                    url = rumContext.viewUrl.orEmpty(),
+                    inForeground = event.inForeground.takeIf { isFatal }
                 ),
                 usr = if (user.hasUserData()) {
                     ErrorEvent.Usr(
@@ -816,7 +817,8 @@ internal open class RumViewScope(
                 session = ErrorEvent.ErrorEventSession(
                     id = rumContext.sessionId,
                     type = sessionType,
-                    hasReplay = hasReplay
+                    hasReplay = hasReplay,
+                    sampled = if (isFatal) !rumContext.sampledForError else null
                 ),
                 synthetics = syntheticsAttribute,
                 source = ErrorEvent.ErrorEventSource.tryFromSource(

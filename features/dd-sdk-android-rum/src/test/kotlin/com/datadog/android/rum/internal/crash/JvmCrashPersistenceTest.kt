@@ -119,6 +119,16 @@ internal class JvmCrashPersistenceTest {
         assertThat(report.withSampledForErrorOf(datadogContext(live)).sampledForError).isFalse()
     }
 
+    @Test
+    fun `M keep persisted on error decision W beacon reads context after a session change`() {
+        val json = JsonParser.parseString(REPORT).asJsonObject
+        json.getAsJsonObject("session").addProperty("sampled", false)
+        val report = JvmCrashPersistence.rumContext(json)
+        val next = RumContext(sessionId = "next-session")
+
+        assertThat(report.withSampledForErrorOf(datadogContext(next)).sampledForError).isTrue()
+    }
+
     private fun datadogContext(rumContext: RumContext): DatadogContext = mock<DatadogContext>().also {
         whenever(it.featuresContext).thenReturn(mapOf(Feature.RUM_FEATURE_NAME to rumContext.toMap()))
     }

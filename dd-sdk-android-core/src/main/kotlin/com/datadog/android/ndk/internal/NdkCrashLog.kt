@@ -19,7 +19,8 @@ internal data class NdkCrashLog(
     val signalName: String,
     val message: String,
     val stacktrace: String,
-    val processId: Long? = null
+    val processId: Long? = null,
+    val inForeground: Boolean? = null
 ) {
 
     internal fun toJson(): String {
@@ -31,6 +32,7 @@ internal data class NdkCrashLog(
         jsonObject.addProperty(MESSAGE_KEY_NAME, message)
         jsonObject.addProperty(STACKTRACE_KEY_NAME, stacktrace)
         processId?.let { jsonObject.addProperty(PROCESS_ID_KEY_NAME, it) }
+        inForeground?.let { jsonObject.addProperty(IN_FOREGROUND_KEY_NAME, it) }
         return jsonObject.toString()
     }
 
@@ -43,6 +45,7 @@ internal data class NdkCrashLog(
         internal const val SIGNAL_NAME_KEY_NAME = "signal_name"
         internal const val STACKTRACE_KEY_NAME = "stacktrace"
         internal const val PROCESS_ID_KEY_NAME = "process_id"
+        internal const val IN_FOREGROUND_KEY_NAME = "in_foreground"
 
         @Suppress("UnsafeThirdPartyFunctionCall")
         @Throws(JsonParseException::class, IllegalStateException::class)
@@ -56,7 +59,9 @@ internal data class NdkCrashLog(
                 jsonObject.get(SIGNAL_NAME_KEY_NAME).asString,
                 jsonObject.get(MESSAGE_KEY_NAME).asString,
                 jsonObject.get(STACKTRACE_KEY_NAME).asString,
-                jsonObject.get(PROCESS_ID_KEY_NAME)?.takeUnless { it is JsonNull }?.asLong
+                jsonObject.get(PROCESS_ID_KEY_NAME)?.takeUnless { it is JsonNull }?.asLong,
+                jsonObject.get(IN_FOREGROUND_KEY_NAME)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }
+                    ?.asBoolean
             )
         }
     }

@@ -418,6 +418,17 @@ internal class CrashBeaconTest {
     }
 
     @Test
+    fun `M skip a persisted background crash W app returned to foreground before sending`() {
+        val result = testedBeacon.send(
+            { fakeDatadogContext }, "IllegalStateException", "boom", 9999L, 500L,
+            persistedForeground = false
+        )
+
+        assertThat(result?.beacon?.status).isEqualTo(CrashBeacon.STATUS_SKIPPED)
+        verify(mockCallFactory, never()).newCall(any())
+    }
+
+    @Test
     fun `M count front and visible apps only W isUserVisible()`() {
         assertThat(CrashBeacon.isUserVisible(100)).isTrue // IMPORTANCE_FOREGROUND
         assertThat(CrashBeacon.isUserVisible(200)).isTrue // IMPORTANCE_VISIBLE (split screen, PiP)
@@ -610,7 +621,10 @@ internal class CrashBeaconTest {
 
         send()
 
-        assertThat(sentBody().getBoolean("session_sampled_for_error")).isTrue()
+        val body = sentBody()
+        assertThat(body.getBoolean("session_sampled_for_error")).isTrue()
+        assertThat(body.getBoolean("session_sampled")).isFalse()
+        assertThat(body.getBoolean("in_foreground")).isTrue()
     }
 
     @Test
@@ -629,7 +643,10 @@ internal class CrashBeaconTest {
 
         send()
 
-        assertThat(sentBody().getBoolean("session_sampled_for_error")).isTrue()
+        val body = sentBody()
+        assertThat(body.getBoolean("session_sampled_for_error")).isTrue()
+        assertThat(body.getBoolean("session_sampled")).isFalse()
+        assertThat(body.getBoolean("in_foreground")).isTrue()
     }
 
     @Test
@@ -638,7 +655,10 @@ internal class CrashBeaconTest {
 
         send()
 
-        assertThat(sentBody().has("session_sampled_for_error")).isFalse()
+        val body = sentBody()
+        assertThat(body.has("session_sampled_for_error")).isFalse()
+        assertThat(body.getBoolean("session_sampled")).isTrue()
+        assertThat(body.getBoolean("in_foreground")).isTrue()
     }
 
     @Test

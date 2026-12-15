@@ -6,6 +6,7 @@
 
 #include "datadog-native-lib.h"
 
+#include <atomic>
 #include <fstream>
 #include <jni.h>
 #include <pthread.h>
@@ -35,6 +36,8 @@ static const uint8_t tracking_consent_pending = 0;
 static const uint8_t tracking_consent_granted = 1;
 static uint8_t tracking_consent = tracking_consent_pending; // 0 - PENDING, 1 - GRANTED, 2 - NOT-GRANTED
 static uint64_t global_app_start_time_millis = 0;
+static_assert(ATOMIC_BOOL_LOCK_FREE == 2, "Crash state must be signal-safe");
+static std::atomic<bool> in_foreground{false};
 
 #ifndef NDEBUG
 
@@ -48,14 +51,20 @@ void unlockMutex() {
 
 #endif
 
-std::string serialize_crash_report(int signum, uint64_t timestamp, const char* signal_name, const char* error_message, const char* error_stacktrace) {
-    static const char* json_formatter = R"({"signal":%s,"timestamp":%s,"time_since_app_start_ms":%s,"process_id":%s,"signal_name":"%s","message":"%s","stacktrace":"%s"})";
+bool is_app_in_foreground(void) {
+    return in_foreground.load(std::memory_order_relaxed);
+}
+
+std::string serialize_crash_report(int signum, uint64_t timestamp, bool foreground,
+                                   const char* signal_name, const char* error_message, const char* error_stacktrace) {
+    static const char* json_formatter = R"({"signal":%s,"timestamp":%s,"time_since_app_start_ms":%s,"process_id":%s,"in_foreground":%s,"signal_name":"%s","message":"%s","stacktrace":"%s"})";
     const uint64_t time_since_app_start = timestamp - global_app_start_time_millis;
     std::string serialized_log = stringutils::format(json_formatter,
                                                      std::to_string(signum).c_str(),
                                                      std::to_string(timestamp).c_str(),
                                                      std::to_string(time_since_app_start).c_str(),
                                                      std::to_string(getpid()).c_str(),
+                                                     foreground ? "true" : "false",
                                                      signal_name,
                                                      error_message,
                                                      error_stacktrace);
@@ -63,6 +72,7 @@ std::string serialize_crash_report(int signum, uint64_t timestamp, const char* s
 }
 
 void write_crash_report(int signum,
+                        bool foreground,
                         const char *signal_name,
                         const char *error_message,
                         const char *error_stacktrace) {
@@ -100,7 +110,8 @@ void write_crash_report(int signum,
     // serialize the log
     const string file_path = main_context.storage_dir + "/" + crash_log_filename;
     const uint64_t timestamp = time_since_epoch();
-    const std::string serialized_log = serialize_crash_report(signum, timestamp, signal_name, error_message, error_stacktrace);
+    const std::string serialized_log = serialize_crash_report(
+            signum, timestamp, foreground, signal_name, error_message, error_stacktrace);
 
     // write the log in the crash log file
     ofstream logs_file_output_stream(file_path.c_str(),
@@ -109,7 +120,7 @@ void write_crash_report(int signum,
         logs_file_output_stream << serialized_log.c_str();
     }
     logs_file_output_stream.close();
-    if (crash_beacon_installed && !logs_file_output_stream.fail()) {
+    if (foreground && crash_beacon_installed && !logs_file_output_stream.fail()) {
         crash_beacon_record_report(timestamp, timestamp - global_app_start_time_millis);
     }
     pthread_mutex_unlock(&handler_mutex);
@@ -167,6 +178,13 @@ Java_com_datadog_android_ndk_internal_NdkCrashReportsFeature_updateTrackingConse
         jint consent) {
     update_tracking_consent(consent);
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_datadog_android_ndk_internal_NdkCrashReportsFeature_updateForeground(
+        JNIEnv *, jobject, jboolean visible) {
+    in_foreground.store(visible == JNI_TRUE, std::memory_order_relaxed);
+}
+
 // FLASHCAT FORK - crash beacon bindings, see crash-beacon.h.
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_datadog_android_ndk_internal_NdkCrashBeacon_installNative(

@@ -13,6 +13,7 @@ using namespace std;
 
 extern std::string serialize_crash_report(int signum,
                                           uint64_t timestamp,
+                                          bool foreground,
                                           const char* signal_name,
                                           const char* error_message,
                                           const char* error_stacktrace);
@@ -27,6 +28,7 @@ TEST test_will_serialise_the_crash_log(void) {
     const char* fake_signal_name = "a signal name";
     const string serialized_log = serialize_crash_report(fake_error_signal,
                                                          fake_timestamp,
+                                                         false,
                                                          fake_signal_name,
                                                          fake_error_message,
                                                          fake_error_stacktrace);
@@ -38,6 +40,7 @@ TEST test_will_serialise_the_crash_log(void) {
             .append(to_string(fake_timestamp - fake_app_start_timestamp))
             .append(",\"process_id\":")
             .append(to_string(getpid()))
+            .append(",\"in_foreground\":false")
             .append(",\"signal_name\":")
             .append("\"")
             .append(fake_signal_name)
@@ -53,6 +56,9 @@ TEST test_will_serialise_the_crash_log(void) {
             .append("}");
 
     ASSERT_STR_EQ(serialized_log.c_str(), expected_serialised_log.c_str());
+    const string foreground = serialize_crash_report(fake_error_signal, fake_timestamp, true,
+                                                      fake_signal_name, fake_error_message, fake_error_stacktrace);
+    ASSERT(foreground.find("\"in_foreground\":true") != string::npos);
     PASS();
 }
 

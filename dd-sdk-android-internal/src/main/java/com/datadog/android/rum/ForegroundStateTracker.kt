@@ -27,6 +27,10 @@ object ForegroundStateTracker : Application.ActivityLifecycleCallbacks {
     // Created but not yet started: an activity about to be shown, so work done in its onCreate is not background.
     private val pending: MutableSet<Activity> = Collections.newSetFromMap(WeakHashMap())
     private var foreground = false
+
+    // A crashing thread must never wait on the monitor held by a lifecycle listener.
+    // Only lifecycle callbacks touch the weak sets. Publish their combined state before notifying.
+    @Volatile private var visibleOrPending = false
     private val listeners = mutableSetOf<(Boolean) -> Unit>()
 
     /** Number of foreground to background transitions since process start; it only increases. */
@@ -47,9 +51,8 @@ object ForegroundStateTracker : Application.ActivityLifecycleCallbacks {
      * the foreground is not in the background before its first activity starts; a process launched in the
      * background (e.g. by a broadcast) is, until an activity is created.
      */
-    @Synchronized
     fun isInBackground(): Boolean =
-        !foreground && pending.isEmpty() && (backgroundTransitions > 0 || launchedInBackground())
+        !visibleOrPending && (backgroundTransitions > 0 || launchedInBackground())
 
     @Synchronized
     fun addListener(listener: (Boolean) -> Unit) {
@@ -64,6 +67,7 @@ object ForegroundStateTracker : Application.ActivityLifecycleCallbacks {
     override fun onActivityStarted(activity: Activity) {
         pending.remove(activity)
         started.add(activity)
+        visibleOrPending = true
         if (!foreground) {
             foreground = true
             notifyListeners(true)
@@ -77,6 +81,7 @@ object ForegroundStateTracker : Application.ActivityLifecycleCallbacks {
         if (removed && started.isEmpty() && foreground && !activity.isChangingConfigurations) {
             foreground = false
             backgroundTransitions++
+            visibleOrPending = pending.isNotEmpty()
             notifyListeners(false)
         }
     }
@@ -84,6 +89,7 @@ object ForegroundStateTracker : Application.ActivityLifecycleCallbacks {
     @Synchronized
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
         pending.add(activity)
+        visibleOrPending = true
     }
 
     @Synchronized
@@ -94,6 +100,7 @@ object ForegroundStateTracker : Application.ActivityLifecycleCallbacks {
         if (removed && pending.isEmpty() && started.isEmpty() && !activity.isChangingConfigurations) {
             backgroundTransitions++
         }
+        visibleOrPending = foreground || pending.isNotEmpty()
     }
 
     override fun onActivityResumed(activity: Activity) = Unit
