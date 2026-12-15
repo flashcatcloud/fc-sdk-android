@@ -27,11 +27,45 @@ internal class DatadogExceptionHandler(
 ) : Thread.UncaughtExceptionHandler {
 
     private val contextRef = WeakReference(appContext)
+    @Volatile
     private var previousHandler: Thread.UncaughtExceptionHandler? = null
 
     // region Thread.UncaughtExceptionHandler
 
     override fun uncaughtException(t: Thread, e: Throwable) {
+        try {
+            ingestUncaughtException(t, e)
+        } catch (@Suppress("TooGenericExceptionCaught") fatal: Throwable) {
+            try {
+                sdkCore.internalLogger.log(
+                    InternalLogger.Level.ERROR,
+                    listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+                    { PROCESSING_FAILURE_MESSAGE },
+                    fatal
+                )
+            } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") _: Throwable) {
+                // do nothing, we did our best
+            }
+        } finally {
+            // Always do this one last; this will shut down the VM
+            previousHandler?.uncaughtException(t, e)
+        }
+    }
+
+    // endregion
+
+    // region DatadogExceptionHandler
+
+    fun register() {
+        previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler(this)
+    }
+
+    // endregion
+
+    // region Internal
+
+    private fun ingestUncaughtException(t: Thread, e: Throwable) {
         val threads = getThreadDumps(t, e)
 
         // write a RUM Error too
@@ -73,23 +107,7 @@ internal class DatadogExceptionHandler(
                 triggerUploadWorker(it, sdkCore.name, sdkCore.internalLogger)
             }
         }
-
-        // Always do this one last; this will shut down the VM
-        previousHandler?.uncaughtException(t, e)
     }
-
-    // endregion
-
-    // region DatadogExceptionHandler
-
-    fun register() {
-        previousHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler(this)
-    }
-
-    // endregion
-
-    // region Internal
 
     private fun createCrashMessage(throwable: Throwable): String {
         val rawMessage = throwable.message
@@ -152,5 +170,6 @@ internal class DatadogExceptionHandler(
             "Logs feature is not registered, won't report crash as log."
         internal const val MISSING_RUM_FEATURE_INFO =
             "RUM feature is not registered, won't report crash as RUM event."
+        internal const val PROCESSING_FAILURE_MESSAGE = "Failed to process uncaught exception."
     }
 }
