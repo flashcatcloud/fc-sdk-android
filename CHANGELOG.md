@@ -1,5 +1,11 @@
 # Unreleased
 
+* [FIX] NDK Crash Reports: keep the terminating NUL of a truncated native backtrace inside its buffer. A backtrace longer than the buffer previously wrote one byte past the end, which could corrupt memory while a native crash was being handled.
+* [FIX] Core: keep uploading after an unexpected failure. An exception thrown while reading or uploading a batch, or by a custom `UploadSchedulerStrategy`, used to stop all later uploads of that feature until the app restarted; the next upload is now always scheduled (after one minute if the strategy itself failed). A batch whose upload threw stays on disk and is retried after the next app start.
+* [FIX] Core: read corrupted batch files without crashing. A block that declares a negative size or more bytes than are left in the file is now treated as the end of the readable data: the complete events before it are still uploaded, instead of the read throwing `NegativeArraySizeException` or running out of memory.
+* [FIX] RUM: stop reporting a long task whose duration is the time since device boot. A main-thread message end without a matching start (for example the first message after the tracker was registered) is now ignored, and each start is used at most once. Two SDK instances with the same long task threshold now both receive long tasks, and stopping one no longer stops the other.
+
+---
 * [FIX] RUM: fix a deadlock (ANR) when the app crashes while a RUM event is being processed. The crashing thread used to hold the RUM state lock while waiting for the SDK context thread, which in turn waited for the RUM thread that needed that lock; the crash then hung and was never written. The crash is now written on the context thread, in the same lock order as regular events.
 * [FIX] Crash Reports: always hand a JVM crash over to the previous uncaught exception handler, even if the SDK fails while recording it. Before, such a failure skipped the system handler, so the process was not killed and no system crash report was produced.
 * [FIX] Crash Reports: stopping the SDK no longer removes an uncaught exception handler that the host app or another SDK instance installed after the SDK. The original handler is restored only if the SDK's handler is still the current one.

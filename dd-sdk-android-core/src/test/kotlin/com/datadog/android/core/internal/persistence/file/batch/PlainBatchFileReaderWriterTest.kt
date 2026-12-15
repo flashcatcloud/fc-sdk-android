@@ -363,6 +363,72 @@ internal class PlainBatchFileReaderWriterTest {
     }
 
     @Test
+    fun `M return valid events read so far and warn W readData() { negative block size }`(
+        @StringForgery fileName: String,
+        @Forgery events: List<RawBatchEvent>,
+        forge: Forge
+    ) {
+        // Given
+        val file = File(fakeRootDirectory, fileName)
+        val badEventIndex = forge.anInt(min = 0, max = events.size)
+        val badSize = forge.anInt(min = Int.MIN_VALUE, max = 0)
+        file.writeBytes(
+            events.mapIndexed { index, item ->
+                if (index == badEventIndex) {
+                    metaBytesAsTlv(item.metadata) + blockWithDeclaredSize(0x00, badSize, item.data)
+                } else {
+                    encode(item)
+                }
+            }.reduce { acc, bytes -> acc + bytes }
+        )
+
+        // When
+        val result = testedReaderWriter.readData(file)
+
+        // Then
+        assertThat(result).containsExactlyElementsOf(events.take(badEventIndex))
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+            PlainBatchFileReaderWriter.WARNING_NOT_ALL_DATA_READ.format(Locale.US, file.path)
+        )
+    }
+
+    @Test
+    fun `M return valid events read so far and warn W readData() { block size larger than file }`(
+        @StringForgery fileName: String,
+        @Forgery events: List<RawBatchEvent>,
+        forge: Forge
+    ) {
+        // Given
+        val file = File(fakeRootDirectory, fileName)
+        val badEventIndex = forge.anInt(min = 0, max = events.size)
+        val isBadSizeInMeta = forge.aBool()
+        file.writeBytes(
+            events.mapIndexed { index, item ->
+                if (index != badEventIndex) {
+                    encode(item)
+                } else if (isBadSizeInMeta) {
+                    blockWithDeclaredSize(0x01, Int.MAX_VALUE, item.metadata) + dataBytesAsTlv(item.data)
+                } else {
+                    metaBytesAsTlv(item.metadata) + blockWithDeclaredSize(0x00, Int.MAX_VALUE, item.data)
+                }
+            }.reduce { acc, bytes -> acc + bytes }
+        )
+
+        // When
+        val result = testedReaderWriter.readData(file)
+
+        // Then
+        assertThat(result).containsExactlyElementsOf(events.take(badEventIndex))
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+            PlainBatchFileReaderWriter.WARNING_NOT_ALL_DATA_READ.format(Locale.US, file.path)
+        )
+    }
+
+    @Test
     fun `M return file content W readData() { single event }`(
         @StringForgery fileName: String,
         @Forgery event: RawBatchEvent
@@ -489,6 +555,14 @@ internal class PlainBatchFileReaderWriterTest {
         return ByteBuffer.allocate(6 + data.size)
             .putShort(0x00)
             .putInt(data.size)
+            .put(data)
+            .array()
+    }
+
+    private fun blockWithDeclaredSize(blockType: Short, declaredSize: Int, data: ByteArray): ByteArray {
+        return ByteBuffer.allocate(6 + data.size)
+            .putShort(blockType)
+            .putInt(declaredSize)
             .put(data)
             .array()
     }

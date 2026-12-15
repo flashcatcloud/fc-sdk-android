@@ -20,6 +20,7 @@ import com.datadog.android.core.internal.persistence.BatchId
 import com.datadog.android.core.internal.persistence.Storage
 import com.datadog.android.core.internal.system.SystemInfoProvider
 import com.datadog.android.core.internal.utils.scheduleSafe
+import java.util.Locale
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
@@ -40,33 +41,41 @@ internal class DataUploadRunnable(
     //  region Runnable
 
     @WorkerThread
+    @Suppress("TooGenericExceptionCaught")
     override fun run() {
         var uploadAttempts = 0
         var lastBatchUploadStatus: UploadStatus? = null
-        if (isNetworkAvailable() && isSystemReady()) {
-            val context = contextProvider.getContext(withFeatureContexts = emptySet())
-            var batchConsumerAvailableAttempts = maxBatchesPerJob
-            do {
-                benchmarkUploads.incrementBenchmarkUploadsCount(
-                    featureName = featureName
+        var uploadFailure: Throwable? = null
+        try {
+            if (isNetworkAvailable() && isSystemReady()) {
+                val context = contextProvider.getContext(withFeatureContexts = emptySet())
+                var batchConsumerAvailableAttempts = maxBatchesPerJob
+                do {
+                    benchmarkUploads.incrementBenchmarkUploadsCount(
+                        featureName = featureName
+                    )
+                    batchConsumerAvailableAttempts--
+                    lastBatchUploadStatus = handleNextBatch(context)
+                    if (lastBatchUploadStatus != null) {
+                        uploadAttempts++
+                    }
+                } while (
+                    batchConsumerAvailableAttempts > 0 && lastBatchUploadStatus is UploadStatus.Success
                 )
-                batchConsumerAvailableAttempts--
-                lastBatchUploadStatus = handleNextBatch(context)
-                if (lastBatchUploadStatus != null) {
-                    uploadAttempts++
-                }
-            } while (
-                batchConsumerAvailableAttempts > 0 && lastBatchUploadStatus is UploadStatus.Success
+            }
+        } catch (e: Exception) {
+            uploadFailure = e
+            internalLogger.log(
+                InternalLogger.Level.ERROR,
+                listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+                { UPLOAD_FAILURE_MESSAGE.format(Locale.US, featureName) },
+                e
+            )
+        } finally {
+            scheduleNextUpload(
+                resolveNextUploadDelay(uploadAttempts, lastBatchUploadStatus, uploadFailure)
             )
         }
-
-        val delayMs = uploadSchedulerStrategy.getMsDelayUntilNextUpload(
-            featureName,
-            uploadAttempts,
-            lastBatchUploadStatus?.code,
-            lastBatchUploadStatus?.throwable
-        )
-        scheduleNextUpload(delayMs)
     }
 
     // endregion
@@ -100,6 +109,30 @@ internal class DataUploadRunnable(
             systemInfo.onExternalPowerSource ||
             systemInfo.batteryLevel > LOW_BATTERY_THRESHOLD
         return hasEnoughPower && !systemInfo.powerSaveMode
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun resolveNextUploadDelay(
+        uploadAttempts: Int,
+        lastBatchUploadStatus: UploadStatus?,
+        uploadFailure: Throwable?
+    ): Long {
+        return try {
+            uploadSchedulerStrategy.getMsDelayUntilNextUpload(
+                featureName,
+                uploadAttempts,
+                lastBatchUploadStatus?.code,
+                lastBatchUploadStatus?.throwable ?: uploadFailure
+            )
+        } catch (e: Exception) {
+            internalLogger.log(
+                InternalLogger.Level.ERROR,
+                listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
+                { DELAY_FAILURE_MESSAGE.format(Locale.US, featureName) },
+                e
+            )
+            FALLBACK_UPLOAD_DELAY_MS
+        }
     }
 
     private fun scheduleNextUpload(delayMs: Long) {
@@ -143,5 +176,10 @@ internal class DataUploadRunnable(
 
     companion object {
         internal const val LOW_BATTERY_THRESHOLD = 10
+        internal val FALLBACK_UPLOAD_DELAY_MS = TimeUnit.MINUTES.toMillis(1)
+        internal const val UPLOAD_FAILURE_MESSAGE =
+            "%s: unexpected failure while uploading batches, the next upload is still scheduled."
+        internal const val DELAY_FAILURE_MESSAGE =
+            "%s: upload scheduler strategy failed, falling back to the default delay."
     }
 }

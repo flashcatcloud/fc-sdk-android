@@ -1,5 +1,6 @@
 #include "test-utils.h"
 
+#include <cstring>
 #include <list>
 #include <regex>
 #include <string>
@@ -55,6 +56,41 @@ TEST test_generate_backtrace_will_return_truncated_string_if_size_is_exceeded(vo
             PASS();
 }
 
+TEST test_copy_string_truncates_and_terminates_inside_buffer(void) {
+    char buffer[8];
+    memset(buffer, 'x', sizeof(buffer));
+    const std::string source = "abcdefghijklmnop";
+    const bool was_complete = copyString(source, buffer, 4);
+            ASSERT_FALSE(was_complete);
+            ASSERT_STR_EQ("abc", buffer);
+            ASSERT_EQ('x', buffer[4]);
+            ASSERT_EQ('x', buffer[7]);
+            PASS();
+}
+
+TEST test_copy_string_copies_when_string_fits(void) {
+    char buffer[8];
+    memset(buffer, 'x', sizeof(buffer));
+    const bool was_complete = copyString("abc", buffer, 4);
+            ASSERT(was_complete);
+            ASSERT_STR_EQ("abc", buffer);
+            ASSERT_EQ('x', buffer[4]);
+            PASS();
+}
+
+TEST test_copy_string_does_not_write_when_size_is_zero(void) {
+    char buffer[2] = {'x', 'x'};
+    const bool was_complete = copyString("abc", buffer, 0);
+            ASSERT_FALSE(was_complete);
+            ASSERT_EQ('x', buffer[0]);
+            PASS();
+}
+
+SUITE (string_copy) {
+            RUN_TEST(test_copy_string_truncates_and_terminates_inside_buffer);
+            RUN_TEST(test_copy_string_copies_when_string_fits);
+            RUN_TEST(test_copy_string_does_not_write_when_size_is_zero);
+}
 
 SUITE (backtrace_generation) {
             RUN_TEST(test_generate_backtrace);
