@@ -252,8 +252,15 @@ internal class DatadogRumMonitorTest {
             callback.invoke(fakeDatadogContext, mockEventWriteScope)
         }
         whenever(
-            mockRumFeatureScope.getWriteContextSync(setOf(Feature.SESSION_REPLAY_FEATURE_NAME))
-        ) doReturn (fakeDatadogContext to mockEventWriteScope)
+            mockRumFeatureScope.withWriteContextSync(
+                eq(setOf(Feature.SESSION_REPLAY_FEATURE_NAME)),
+                any()
+            )
+        ) doAnswer {
+            val callback = it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(it.arguments.lastIndex)
+            callback.invoke(fakeDatadogContext, mockEventWriteScope)
+            true
+        }
 
         fakeAttributes = forge.exhaustiveAttributes()
 
@@ -1125,16 +1132,14 @@ internal class DatadogRumMonitorTest {
     }
 
     @Test
-    fun `M delegate event to rootScope on current thread W addCrash()`(
+    fun `M delegate event to rootScope W addCrash()`(
         @StringForgery message: String,
         @Forgery source: RumErrorSource,
         @Forgery throwable: Throwable,
         forge: Forge
     ) {
         // Given
-        whenever(
-            mockRumFeatureScope.getWriteContextSync(setOf(Feature.SESSION_REPLAY_FEATURE_NAME))
-        ) doReturn (fakeDatadogContext to mockEventWriteScope)
+        // the fatal event is handled without the RUM pipeline, so a drained executor changes nothing
         testedMonitor.drainExecutorService()
         val now = System.nanoTime()
         val appStartTimeNs = forge.aLong(min = 0L, max = now)
@@ -1172,7 +1177,12 @@ internal class DatadogRumMonitorTest {
         @Forgery throwable: Throwable
     ) {
         // Given
-        whenever(mockRumFeatureScope.getWriteContextSync(setOf(Feature.SESSION_REPLAY_FEATURE_NAME))) doReturn null
+        whenever(
+            mockRumFeatureScope.withWriteContextSync(
+                eq(setOf(Feature.SESSION_REPLAY_FEATURE_NAME)),
+                any()
+            )
+        ) doReturn false
 
         // When
         testedMonitor.addCrash(message, source, throwable, threads = emptyList())
@@ -1184,6 +1194,56 @@ internal class DatadogRumMonitorTest {
             DatadogRumMonitor.CANNOT_WRITE_CRASH_WRITE_CONTEXT_IS_NOT_AVAILABLE
         )
         verifyNoInteractions(mockApplicationScope, mockWriter)
+    }
+
+    @Test
+    fun `M not hold rootScope lock W addCrash() { fatal error }`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @Forgery throwable: Throwable
+    ) {
+        // Given
+        var rootScopeHeldWhileWaiting = true
+        whenever(
+            mockRumFeatureScope.withWriteContextSync(
+                eq(setOf(Feature.SESSION_REPLAY_FEATURE_NAME)),
+                any()
+            )
+        ) doAnswer {
+            rootScopeHeldWhileWaiting = Thread.holdsLock(testedMonitor.rootScope)
+            val callback = it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(it.arguments.lastIndex)
+            callback.invoke(fakeDatadogContext, mockEventWriteScope)
+            true
+        }
+
+        // When
+        testedMonitor.addCrash(message, source, throwable, threads = emptyList())
+
+        // Then
+        assertThat(rootScopeHeldWhileWaiting)
+            .withFailMessage(
+                "The crashing thread must not hold the rootScope lock while waiting on the context thread"
+            )
+            .isFalse()
+    }
+
+    @Test
+    fun `M not delegate to the RUM executor W addCrash() { fatal error }`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @Forgery throwable: Throwable
+    ) {
+        // When
+        testedMonitor.addCrash(message, source, throwable, threads = emptyList())
+
+        // Then
+        verify(mockExecutorService, never()).submit(any<Callable<RumContext?>>())
+        verify(mockApplicationScope).handleEvent(
+            any(),
+            same(fakeDatadogContext),
+            same(mockEventWriteScope),
+            same(mockWriter)
+        )
     }
 
     @Test
@@ -2698,7 +2758,6 @@ internal class DatadogRumMonitorTest {
     ) {
         // Given
         val mockFeatureScope = mock<FeatureScope>()
-        whenever(mockFeatureScope.getWriteContextSync(setOf(Feature.SESSION_REPLAY_FEATURE_NAME))) doReturn null
         whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn mockFeatureScope
         whenever(mockExecutorService.submit(any<Callable<RumContext>>())) doAnswer {
             mock<Future<RumContext>>().apply { whenever(get()) doReturn null }

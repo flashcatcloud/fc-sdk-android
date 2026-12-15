@@ -1,5 +1,11 @@
 # Unreleased
 
+* [FIX] RUM: fix a deadlock (ANR) when the app crashes while a RUM event is being processed. The crashing thread used to hold the RUM state lock while waiting for the SDK context thread, which in turn waited for the RUM thread that needed that lock; the crash then hung and was never written. The crash is now written on the context thread, in the same lock order as regular events.
+* [FIX] Crash Reports: always hand a JVM crash over to the previous uncaught exception handler, even if the SDK fails while recording it. Before, such a failure skipped the system handler, so the process was not killed and no system crash report was produced.
+* [FIX] Crash Reports: stopping the SDK no longer removes an uncaught exception handler that the host app or another SDK instance installed after the SDK. The original handler is restored only if the SDK's handler is still the current one.
+* [IMPROVEMENT] Internal API: `FeatureScope.getWriteContextSync` is replaced by `FeatureScope.withWriteContextSync`, which runs the callback on the context thread and returns whether it ran. This API is marked `@InternalApi` and is not meant for apps.
+
+---
 * [DOCS] Document the recommended OkHttp version. The SDK uses your application's OkHttp, for its own uploads and in `dd-sdk-android-okhttp`; use OkHttp 4.12.1 or newer (4.x), or 5.5.1 or newer (5.x), which block 8 compromised eMudhra intermediate certificates on devices without Google Play Services. OkHttp 4.9.0 and newer keep working, no code change is required.
 
 # 0.7.7 / 2026-12-04
