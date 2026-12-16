@@ -1072,6 +1072,23 @@ internal class RumSessionScopeTest {
     }
 
     @Test
+    fun `M renew once for a background resource W inactivity expires during deep sleep`() {
+        initializeTestedScope(100f, backgroundTrackingEnabled = true)
+        stubTimeProvider.elapsedRealtimeMs += TEST_MAX_DURATION_MS
+        startView()
+        val initial = testedScope.sessionId
+
+        stubTimeProvider.elapsedRealtimeMs += TEST_INACTIVITY_MS
+        testedScope.handleEvent(forge.startResourceEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val background = testedScope.getRumContext()
+        assertThat(background.sessionId).isNotEqualTo(initial).isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(background.sessionStartReason).isEqualTo(RumSessionScope.StartReason.BACKGROUND_LAUNCH)
+
+        startView()
+        assertThat(testedScope.sessionId).isEqualTo(background.sessionId)
+    }
+
+    @Test
     fun `M count deep sleep towards maximum duration W interactions prevent inactivity`() {
         startView()
         val initialSessionId = testedScope.sessionId
