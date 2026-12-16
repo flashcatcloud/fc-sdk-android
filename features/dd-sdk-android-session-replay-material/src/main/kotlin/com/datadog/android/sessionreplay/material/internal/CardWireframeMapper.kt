@@ -66,7 +66,9 @@ internal class CardWireframeMapper(
         mappingContext: MappingContext
     ): MobileSegment.ShapeBorder {
         @Suppress("DEPRECATION")
-        val strokeColor = view.strokeColorStateList?.defaultColor ?: view.strokeColor
+        val strokeColor = view.strokeColorStateList?.let {
+            it.getColorForState(view.drawableState, it.defaultColor)
+        } ?: view.strokeColor
         return MobileSegment.ShapeBorder(
             color = colorStringFormatter.formatColorAsHexString(strokeColor),
             width = view.strokeWidth.toLong().densityNormalized(mappingContext.systemInformation.screenDensity)
@@ -77,7 +79,8 @@ internal class CardWireframeMapper(
         view: CardView,
         mappingContext: MappingContext
     ): MobileSegment.ShapeStyle {
-        val backgroundColor = view.cardBackgroundColor.defaultColor
+        val colors = view.cardBackgroundColor
+        val backgroundColor = colors.getColorForState(view.drawableState, colors.defaultColor)
         return MobileSegment.ShapeStyle(
             backgroundColor = colorStringFormatter.formatColorAsHexString(backgroundColor),
             opacity = view.alpha,

@@ -23,6 +23,8 @@ internal class MaterialDrawableToColorMapper : DrawableToColorMapper {
     private fun resolveMaterialShapeDrawable(
         shapeDrawable: MaterialShapeDrawable
     ): Int? {
-        return shapeDrawable.fillColor?.defaultColor
+        return shapeDrawable.fillColor?.let { colors ->
+            colors.getColorForState(shapeDrawable.state, colors.defaultColor)
+        }
     }
 }

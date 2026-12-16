@@ -14,6 +14,7 @@
 
 ---
 * [DOCS] Document the recommended OkHttp version. The SDK uses your application's OkHttp, for its own uploads and in `dd-sdk-android-okhttp`; use OkHttp 4.12.1 or newer (4.x), or 5.5.1 or newer (5.x), which block 8 compromised eMudhra intermediate certificates on devices without Google Play Services. OkHttp 4.9.0 and newer keep working, no code change is required.
+* [FIX] Session Replay: restore standard Material button backgrounds, state-dependent tint, rounded corners, strokes and insets on all four sides as shapes. Material card and shape fill colors now follow the current drawable state. Requires `MaterialExtensionSupport`; image privacy settings are unchanged.
 
 # 0.7.7 / 2026-12-04
 
