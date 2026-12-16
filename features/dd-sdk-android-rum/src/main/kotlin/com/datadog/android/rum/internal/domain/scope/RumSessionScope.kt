@@ -129,7 +129,7 @@ internal class RumSessionScope(
 
     private var startReason: StartReason = StartReason.USER_APP_LAUNCH
     internal var isActive: Boolean = true
-    private val sessionStartNs = AtomicLong(sdkCore.timeProvider.getDeviceElapsedTimeNanos())
+    private val sessionStartNs = AtomicLong(elapsedRealtimeNs())
 
     private val lastUserInteractionNs = AtomicLong(0L)
 
@@ -213,7 +213,7 @@ internal class RumSessionScope(
         writeScope: EventWriteScope,
         writer: DataWriter<Any>
     ): RumScope? {
-        val now = sdkCore.timeProvider.getDeviceElapsedTimeNanos()
+        val now = elapsedRealtimeNs()
         if (event is RumRawEvent.ResetSession) {
             // FLASHCAT FORK - two kinds of session must not be renewed here. A stopped one is
             // draining: renewing it would mint a session id under a scope whose own context already
@@ -227,7 +227,7 @@ internal class RumSessionScope(
                 now - sessionStartNs.get() < sessionMaxDurationNanos &&
                 !isKeptOnErrorUnderCurrentSettings()
             ) {
-                renewSession(event.eventTime, StartReason.EXPLICIT_STOP, writeScope)
+                renewSession(event.eventTime, now, StartReason.EXPLICIT_STOP, writeScope)
             }
         } else if (event is RumRawEvent.SetForcedSession && isActive) {
             // FLASHCAT FORK - the escape hatch for "collect this user NOW": the application knows
@@ -245,7 +245,7 @@ internal class RumSessionScope(
                 writeScope { withheldEvents?.forceRelease(releasedSessionId, it) }
                 if (sessionState == State.WITHHELD) sessionState = State.TRACKED
             } else if (sessionState != State.TRACKED) {
-                renewSession(event.eventTime, StartReason.EXPLICIT_STOP, writeScope)
+                renewSession(event.eventTime, now, StartReason.EXPLICIT_STOP, writeScope)
                 // Forcing is a deliberate act of the host application; without this the renewal
                 // is immediately re-expired when no user interaction happened yet.
                 lastUserInteractionNs.set(now)
@@ -387,13 +387,17 @@ internal class RumSessionScope(
         return !isActive && childScope == null
     }
 
+    // Session limits include deep sleep. Event timestamps and view durations keep their own clocks.
+    private fun elapsedRealtimeNs(): Long =
+        TimeUnit.MILLISECONDS.toNanos(sdkCore.timeProvider.getDeviceElapsedRealtimeMillis())
+
     @Suppress("ComplexMethod")
-    private fun updateSession(event: RumRawEvent, nanoTime: Long, writeScope: EventWriteScope) {
+    private fun updateSession(event: RumRawEvent, now: Long, writeScope: EventWriteScope) {
         val isNewSession = sessionId == RumContext.NULL_UUID
 
-        val timeSinceLastInteractionNs = nanoTime - lastUserInteractionNs.get()
+        val timeSinceLastInteractionNs = now - lastUserInteractionNs.get()
         val isExpired = timeSinceLastInteractionNs >= sessionInactivityNanos
-        val timeSinceSessionStartNs = nanoTime - sessionStartNs.get()
+        val timeSinceSessionStartNs = now - sessionStartNs.get()
         val isTimedOut = timeSinceSessionStartNs >= sessionMaxDurationNanos
 
         val isInteraction = (event is RumRawEvent.StartView) || (event is RumRawEvent.StartAction)
@@ -425,20 +429,20 @@ internal class RumSessionScope(
                 } else {
                     StartReason.MAX_DURATION
                 }
-                renewSession(event.eventTime, reason, writeScope)
+                renewSession(event.eventTime, now, reason, writeScope)
             }
-            lastUserInteractionNs.set(nanoTime)
+            lastUserInteractionNs.set(now)
         } else if (isExpired) {
             val isFatalError = isActive && event is RumRawEvent.AddError && event.isFatal
             if ((backgroundTrackingEnabled || isFatalError) && (isBackgroundEvent || isSdkInitInBackground)) {
-                renewSession(event.eventTime, StartReason.BACKGROUND_LAUNCH, writeScope)
-                lastUserInteractionNs.set(nanoTime)
+                renewSession(event.eventTime, now, StartReason.BACKGROUND_LAUNCH, writeScope)
+                lastUserInteractionNs.set(now)
             } else {
                 if (sessionState != State.EXPIRED) endWithheldSession(writeScope)
                 sessionState = State.EXPIRED
             }
         } else if (isTimedOut) {
-            renewSession(event.eventTime, StartReason.MAX_DURATION, writeScope)
+            renewSession(event.eventTime, now, StartReason.MAX_DURATION, writeScope)
         }
 
         updateSessionStateForSessionReplay(sessionState, sessionId)
@@ -457,7 +461,7 @@ internal class RumSessionScope(
     }
 
     @Suppress("LongMethod")
-    private fun renewSession(time: Time, reason: StartReason, writeScope: EventWriteScope) {
+    private fun renewSession(time: Time, now: Long, reason: StartReason, writeScope: EventWriteScope) {
         endWithheldSession(writeScope)
         // FLASHCAT FORK - read the console's rate here, at the one moment a session's fate is
         // decided. A session already running is never redrawn, so a rate arriving mid-session
@@ -518,7 +522,7 @@ internal class RumSessionScope(
             }
         }
         childScope?.drawnConfiguration = drawnConfiguration
-        sessionStartNs.set(time.nanoTime)
+        sessionStartNs.set(now)
         rumSessionScopeStartupManager = rumSessionScopeStartupManagerFactory()
         childScope?.renewViewScopes(time)
         if (keepSession) {

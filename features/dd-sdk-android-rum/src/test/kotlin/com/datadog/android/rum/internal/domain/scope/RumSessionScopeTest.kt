@@ -209,7 +209,10 @@ internal class RumSessionScopeTest {
     @BeforeEach
     fun `set up`(forge: Forge) {
         this.forge = forge
-        stubTimeProvider = StubTimeProvider(elapsedTimeNs = TEST_INACTIVITY_NS + 1)
+        stubTimeProvider = StubTimeProvider(
+            elapsedTimeNs = TEST_INACTIVITY_NS + 1,
+            elapsedRealtimeMs = TEST_INACTIVITY_MS + 1
+        )
         fakeInitialViewEvent = forge.startViewEvent()
 
         whenever(mockParentScope.getRumContext()).doAnswer { fakeParentContext }
@@ -1048,6 +1051,54 @@ internal class RumSessionScopeTest {
         assertThat(context.sessionId).isEqualTo(initialContext.sessionId)
         assertThat(context.sessionState).isEqualTo(RumSessionScope.State.EXPIRED)
         assertThat(context.sessionStartReason).isEqualTo(RumSessionScope.StartReason.USER_APP_LAUNCH)
+    }
+
+    @Test
+    fun `M renew once W the inactivity limit is reached during deep sleep`() {
+        // Prior sleep puts the two clocks far enough apart to catch a renewal based on event time.
+        stubTimeProvider.elapsedRealtimeMs += TEST_MAX_DURATION_MS
+        startView()
+        val initialSessionId = testedScope.sessionId
+
+        // Only elapsed realtime advances during sleep. The event clock stays on uptime.
+        stubTimeProvider.elapsedRealtimeMs += TEST_INACTIVITY_MS
+        startView()
+        val renewed = testedScope.getRumContext()
+        assertThat(renewed.sessionId).isNotEqualTo(initialSessionId)
+        assertThat(renewed.sessionStartReason).isEqualTo(RumSessionScope.StartReason.INACTIVITY_TIMEOUT)
+
+        startView()
+        assertThat(testedScope.sessionId).isEqualTo(renewed.sessionId)
+    }
+
+    @Test
+    fun `M renew once for a background resource W inactivity expires during deep sleep`() {
+        initializeTestedScope(100f, backgroundTrackingEnabled = true)
+        stubTimeProvider.elapsedRealtimeMs += TEST_MAX_DURATION_MS
+        startView()
+        val initial = testedScope.sessionId
+
+        stubTimeProvider.elapsedRealtimeMs += TEST_INACTIVITY_MS
+        testedScope.handleEvent(forge.startResourceEvent(), fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val background = testedScope.getRumContext()
+        assertThat(background.sessionId).isNotEqualTo(initial).isNotEqualTo(RumContext.NULL_UUID)
+        assertThat(background.sessionStartReason).isEqualTo(RumSessionScope.StartReason.BACKGROUND_LAUNCH)
+
+        startView()
+        assertThat(testedScope.sessionId).isEqualTo(background.sessionId)
+    }
+
+    @Test
+    fun `M count deep sleep towards maximum duration W interactions prevent inactivity`() {
+        startView()
+        val initialSessionId = testedScope.sessionId
+        repeat((TEST_MAX_DURATION_MS / TEST_SLEEP_MS).toInt()) {
+            assertThat(testedScope.sessionId).isEqualTo(initialSessionId)
+            stubTimeProvider.elapsedRealtimeMs += TEST_SLEEP_MS
+            startView()
+        }
+        assertThat(testedScope.sessionId).isNotEqualTo(initialSessionId)
+        assertThat(testedScope.getRumContext().sessionStartReason).isEqualTo(RumSessionScope.StartReason.MAX_DURATION)
     }
 
     @Test
@@ -2351,8 +2402,18 @@ internal class RumSessionScopeTest {
 
     // region Internal
 
+    private fun startView() {
+        testedScope.handleEvent(
+            forge.startViewEvent(eventTime = currentFakeTime()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
+        )
+    }
+
     private fun advanceTimeByMs(ms: Long) {
         stubTimeProvider.elapsedTimeNs += TimeUnit.MILLISECONDS.toNanos(ms)
+        stubTimeProvider.elapsedRealtimeMs += ms
     }
 
     private fun currentFakeTime(): Time {
