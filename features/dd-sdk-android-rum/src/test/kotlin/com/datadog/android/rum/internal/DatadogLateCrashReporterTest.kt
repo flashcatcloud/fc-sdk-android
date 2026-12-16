@@ -1594,6 +1594,42 @@ internal class DatadogLateCrashReporterTest {
     // region crash with no usable last view
 
     @Test
+    fun `M keep a background view W native crash starts a session kept on error`() {
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, "app", 0f, sampledForError = true)
+        val event = ndkCrash(fakeCurrentTimeMs, null) + ("inForeground" to false)
+
+        testedHandler.handleNdkCrashEvent(event, mockRumWriter)
+
+        assertSupplementalBackgroundView()
+    }
+
+    @Test
+    fun `M keep a background view W fatal ANR starts a session kept on error`(forge: Forge) {
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, "app", 0f, sampledForError = true)
+        whenever(mockAndroidTraceParser.parse(any())) doReturn forge.anrCrashThreadDump()
+        val exit = anrExitInfo(fakeCurrentTimeMs, ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED)
+
+        testedHandler.handleAnrCrash(exit, null, null, true, mockRumWriter)
+
+        assertSupplementalBackgroundView()
+    }
+
+    private fun assertSupplementalBackgroundView() {
+        argumentCaptor<Any> {
+            verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            val error = allValues.filterIsInstance<ErrorEvent>().single()
+            val view = allValues.filterIsInstance<ViewEvent>().single()
+            assertThat(error.view.inForeground).isFalse()
+            assertThat(error.session.sampled).isFalse()
+            assertThat(view.session.sampledForError).isTrue()
+            assertThat(view.view.name).isEqualTo("Background")
+            assertThat(view.view.url).isEqualTo("Background")
+            assertThat(error.view.name).isEqualTo(view.view.name)
+            assertThat(error.view.url).isEqualTo(view.view.url)
+        }
+    }
+
+    @Test
     fun `M report persisted background flag and sampling W native crash without a view`() {
         fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, "app", 100f, sampledForError = false)
         val event = ndkCrash(fakeCurrentTimeMs, lastViewEvent = null) + ("inForeground" to false)

@@ -331,6 +331,11 @@ internal class DatadogLateCrashReporter(
         val viewId = if (standalone) derivedId(identity, "view") else lastViewEvent.view.id
         val counted = old && !isNewSession && (lastViewEvent.view.crash?.count ?: 0) > 0
         val view = if (standalone) {
+            val label = if (supplemental) {
+                LateCrashIdentity.supplementalViewName(errorEvent.view.inForeground)
+            } else {
+                null
+            }
             lastViewEvent.copy(
                 date = date,
                 session = lastViewEvent.session.copy(
@@ -339,8 +344,8 @@ internal class DatadogLateCrashReporter(
                 ),
                 view = lastViewEvent.view.copy(
                     id = viewId,
-                    name = if (supplemental) "ApplicationLaunch" else lastViewEvent.view.name,
-                    url = if (supplemental) "ApplicationLaunch" else lastViewEvent.view.url,
+                    name = label ?: lastViewEvent.view.name,
+                    url = label ?: lastViewEvent.view.url,
                     timeSpent = 0,
                     isActive = false,
                     action = ViewEvent.Action(0),

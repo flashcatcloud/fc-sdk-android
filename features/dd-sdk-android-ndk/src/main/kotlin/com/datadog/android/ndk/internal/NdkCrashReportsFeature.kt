@@ -37,6 +37,8 @@ internal class NdkCrashReportsFeature(
     // The signal handler cannot query Android. Keep its snapshot current even with beacons off.
     private val foregroundListener: (Boolean) -> Unit = { visible ->
         // The initial callback precedes the first activity during a foreground cold start.
+        // On a return from the background, JVM crashes see a pending activity at onActivityCreated.
+        // The native snapshot follows visibility callbacks and stays in the background until onActivityStarted.
         val launching = ForegroundStateTracker.backgroundTransitions == 0 && !ForegroundStateTracker.isInBackground()
         updateForeground(visible || launching)
     }
