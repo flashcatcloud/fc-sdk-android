@@ -1,5 +1,6 @@
 # Unreleased
 
+* [FIX] RUM: count device deep sleep toward the 15-minute inactivity timeout and the 4-hour session limit. Returning after a long sleep can now start a new session instead of extending the previous one. After upgrading, you may see more sessions and a shorter average session duration.
 * [FIX] NDK Crash Reports: keep the terminating NUL of a truncated native backtrace inside its buffer. A backtrace longer than the buffer previously wrote one byte past the end, which could corrupt memory while a native crash was being handled.
 * [FIX] Core: keep uploading after an unexpected failure. An exception thrown while reading or uploading a batch, or by a custom `UploadSchedulerStrategy`, used to stop all later uploads of that feature until the app restarted; the next upload is now always scheduled (after one minute if the strategy itself failed). A batch whose upload threw stays on disk and is retried after the next app start.
 * [FIX] Core: read corrupted batch files without crashing. A block that declares a negative size or more bytes than are left in the file is now treated as the end of the readable data: the complete events before it are still uploaded, instead of the read throwing `NegativeArraySizeException` or running out of memory.
