@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.material.internal
 
 import android.graphics.PorterDuff
+import android.graphics.Rect
 import android.graphics.RectF
 import android.view.View
 import com.datadog.android.api.InternalLogger
@@ -49,20 +50,21 @@ internal open class MaterialButtonWireframeMapper(
         } catch (_: IllegalStateException) {
             null
         }
-        val drawableBounds = button?.background?.bounds?.let {
-            RectF(it).apply {
-                top += button.insetTop
-                bottom -= button.insetBottom
-            }
-        }
+        val drawableBounds = if (appearance != null) button?.shapeBoundsPx() else null
         if (button == null || tint == null || appearance == null || drawableBounds == null ||
             !isRoundedRectangle(appearance, drawableBounds) ||
             button.backgroundTintMode != PorterDuff.Mode.SRC_IN
         ) {
             return super.resolveViewBackground(view, mappingContext, asyncJobStatusCallback, internalLogger)
         }
-        val density = mappingContext.systemInformation.screenDensity
-        val bounds = viewBoundsResolver.resolveViewGlobalBounds(button, density)
+        val density = mappingContext.systemInformation.screenDensity.takeIf { it > 0f } ?: 1f
+        // Preserve the pixel origin until the insets have been applied. At fractional densities
+        // rounding the origin and the inset separately can move the background by a dp.
+        val bounds = viewBoundsResolver.resolveViewGlobalBounds(button, 1f)
+        val left = ((bounds.x + drawableBounds.left) / density).toLong()
+        val top = ((bounds.y + drawableBounds.top) / density).toLong()
+        val right = ((bounds.x + drawableBounds.right) / density).toLong()
+        val bottom = ((bounds.y + drawableBounds.bottom) / density).toLong()
         val color = tint.getColorForState(button.drawableState, tint.defaultColor)
         val shapeStyle = MobileSegment.ShapeStyle(
             backgroundColor = colorStringFormatter.formatColorAsHexString(color),
@@ -81,10 +83,26 @@ internal open class MaterialButtonWireframeMapper(
             )
         }
         return background.copy(
-            y = background.y + (button.insetTop / density).toLong(),
-            height = ((button.height - button.insetTop - button.insetBottom).coerceAtLeast(0) / density).toLong(),
+            x = left,
+            y = top,
+            width = right - left,
+            height = bottom - top,
             border = stroke
         )
+    }
+
+    private fun MaterialButton.shapeBoundsPx(): RectF? {
+        // MaterialButton exposes only the vertical insets. The managed drawable reports
+        // horizontal insets as padding, independent of the button's text and icon padding.
+        val insets = Rect()
+        val drawable = background ?: return null
+        drawable.getPadding(insets)
+        return RectF().apply {
+            left = insets.left.toFloat()
+            top = insetTop.toFloat()
+            right = (width - insets.right).toFloat().coerceAtLeast(left)
+            bottom = (height - insetBottom).toFloat().coerceAtLeast(top)
+        }
     }
 
     private fun isRoundedRectangle(appearance: ShapeAppearanceModel, bounds: RectF): Boolean {
@@ -100,5 +118,4 @@ internal open class MaterialButtonWireframeMapper(
         return edges.all { it.javaClass == EdgeTreatment::class.java } &&
             corners.all { it is RoundedCornerTreatment } && sizes.all { it == sizes.first() }
     }
-
 }

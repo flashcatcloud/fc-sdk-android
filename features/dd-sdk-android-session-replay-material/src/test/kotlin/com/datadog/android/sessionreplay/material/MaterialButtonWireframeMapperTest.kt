@@ -10,6 +10,7 @@ import android.content.res.ColorStateList
 import android.content.res.Resources
 import android.graphics.PorterDuff
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
 import com.datadog.android.api.InternalLogger
@@ -47,6 +48,8 @@ class MaterialButtonWireframeMapperTest {
     lateinit var context: MappingContext
 
     private val button: MaterialButton = mock()
+    private val drawable: Drawable = mock()
+    private val corner: CornerSize = mock()
     private val colors: ColorStateList = mock()
     private val appearance: ShapeAppearanceModel = mock()
     private val boundsResolver: ViewBoundsResolver = mock()
@@ -59,8 +62,6 @@ class MaterialButtonWireframeMapperTest {
     @BeforeEach
     fun setup() {
         val resources: Resources = mock()
-        val drawable: Drawable = mock()
-        val corner: CornerSize = mock()
         whenever(resources.displayMetrics).thenReturn(DisplayMetrics().apply { density = 3f })
         whenever(button.resources).thenReturn(resources)
         whenever(button.background).thenReturn(drawable)
@@ -92,6 +93,7 @@ class MaterialButtonWireframeMapperTest {
         whenever(button.insetBottom).thenReturn(12)
         whenever(button.getTag(any<Int>())).thenReturn(42L)
         context = context.copy(systemInformation = context.systemInformation.copy(screenDensity = 3f))
+        whenever(boundsResolver.resolveViewGlobalBounds(button, 1f)).thenReturn(GlobalBounds(30, 60, 300, 120))
         whenever(boundsResolver.resolveViewGlobalBounds(button, 3f)).thenReturn(GlobalBounds(10, 20, 100, 40))
     }
 
@@ -105,6 +107,49 @@ class MaterialButtonWireframeMapperTest {
         assertThat(result.height).isEqualTo(34L)
         assertThat(result.shapeStyle).isEqualTo(MobileSegment.ShapeStyle("#673ab7ff", 0.7f, 12L))
         assertThat(result.border).isNull()
+    }
+
+    @Test
+    fun `M convert the inset edges together W fractional screen density`() {
+        val density = 2.625f
+        context = context.copy(systemInformation = context.systemInformation.copy(screenDensity = density))
+        whenever(button.resources.displayMetrics).thenReturn(DisplayMetrics().apply { this.density = density })
+        whenever(boundsResolver.resolveViewGlobalBounds(button, 1f)).thenReturn(GlobalBounds(31, 60, 300, 120))
+        whenever(boundsResolver.resolveViewGlobalBounds(button, density)).thenReturn(GlobalBounds(11, 22, 114, 45))
+        horizontalInsets(6, 15)
+
+        val shape = mapper.background(button, context, callback, logger) as MobileSegment.Wireframe.ShapeWireframe
+
+        // In pixels the shape spans (37, 66) to (316, 168). Normalize each edge only once.
+        assertThat(shape.x).isEqualTo(14L)
+        assertThat(shape.y).isEqualTo(25L)
+        assertThat(shape.width).isEqualTo(106L)
+        assertThat(shape.height).isEqualTo(39L)
+        assertThat(shape.shapeStyle?.cornerRadius).isEqualTo(13L)
+    }
+
+    @Test
+    fun `M use the inset rectangle for relative corners W horizontal insets narrow the button`() {
+        horizontalInsets(105, 135)
+        whenever(corner.getCornerSize(any())).thenAnswer {
+            val rect = it.getArgument<RectF>(0)
+            minOf(rect.right - rect.left, rect.bottom - rect.top) / 2f
+        }
+
+        val shape = mapper.background(button, context, callback, logger) as MobileSegment.Wireframe.ShapeWireframe
+
+        assertThat(shape.x).isEqualTo(45L)
+        assertThat(shape.width).isEqualTo(20L)
+        assertThat(shape.shapeStyle?.cornerRadius).isEqualTo(10L)
+    }
+
+    private fun horizontalInsets(left: Int, right: Int) {
+        whenever(drawable.getPadding(any())).thenAnswer {
+            val padding = it.getArgument<Rect>(0)
+            padding.left = left
+            padding.right = right
+            true
+        }
     }
 
     @Test
