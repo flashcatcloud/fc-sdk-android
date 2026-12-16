@@ -127,6 +127,7 @@ internal class CrashBeacon(
      * started earlier (the native signal handler) and must learn the outcome before it stops.
      * @param waitTimeoutMs remaining wait, from the configuration frozen for this crash.
      * @param reservation the JVM crash's id reservation, made before persisting the full report.
+     * @param persistedForeground the JVM report's visibility snapshot, before the write.
      * @param persistedDate the JVM report's already persisted date, immune to later clock/view changes.
      * @param stack the crash stack, the same text the full report stores. Shortened to keep the body
      * within [MAX_BEACON_BYTES]. Empty sends no `crash_stack`.
@@ -145,6 +146,7 @@ internal class CrashBeacon(
         waitTimeoutMs: Long? = null,
         reservation: Reservation? = null,
         persistedDate: Long? = null,
+        persistedForeground: Boolean? = null,
         stack: String = "",
         sourceType: String = "android"
     ): Result? {
@@ -155,7 +157,7 @@ internal class CrashBeacon(
         if (hasCustomErrorEventMapper) return Result(ErrorEvent.Beacon(STATUS_SKIPPED, 0L), null)
         // Decided here, on the crashed thread, before anything is submitted: a background crash, or
         // one the console turned beacons off for, must not wait on the beacon thread at all.
-        if (configuration.enabled == false || !safeIsInForeground()) {
+        if (configuration.enabled == false || persistedForeground == false || !safeIsInForeground()) {
             return Result(ErrorEvent.Beacon(STATUS_SKIPPED, 0L), null)
         }
         val start = clock()
@@ -321,6 +323,9 @@ internal class CrashBeacon(
             put("crash_type", crashType)
             put("crash_message", message.take(MAX_MESSAGE_LENGTH))
             put("session_id", rumContext.sessionId)
+            // Only foreground crashes pass both visibility checks in send and attempt.
+            put("in_foreground", true)
+            put("session_sampled", !rumContext.sampledForError)
             // FLASHCAT FORK - a session kept only on error is not part of the sample: the crash
             // ledger leaves it out. Without the full report the intake cannot look the session up,
             // so the beacon says it. Omitted for a sampled session, like on the view.

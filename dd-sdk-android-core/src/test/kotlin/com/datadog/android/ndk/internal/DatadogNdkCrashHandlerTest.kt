@@ -121,7 +121,7 @@ internal class DatadogNdkCrashHandlerTest {
 
     @Test
     fun `M retain native crash across restart until RUM acknowledges delivery`() {
-        fakeNdkCrashLog = fakeNdkCrashLog.copy(processId = 12345L)
+        fakeNdkCrashLog = fakeNdkCrashLog.copy(processId = 12345L, inForeground = false)
         whenever(mockExecutorService.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
         whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn mockRumFeatureScope
         val view = JsonObject().apply { addProperty("previous-run", true) }
@@ -144,6 +144,7 @@ internal class DatadogNdkCrashHandlerTest {
         val events = argumentCaptor<Map<String, Any?>>()
         verify(mockRumFeatureScope, org.mockito.kotlin.times(2)).sendEvent(events.capture())
         assertThat(events.allValues.map { it["lastViewEvent"] }).containsExactly(view, view)
+        assertThat(events.allValues.map { it["inForeground"] }).containsExactly(false, false)
         assertThat(events.allValues.map { it["processId"] }).containsExactly(12345L, 12345L)
         assertThat(
             events.allValues.map {

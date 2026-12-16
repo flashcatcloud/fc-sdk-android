@@ -6,6 +6,7 @@
 
 package com.datadog.android.rum.internal.crash
 
+import com.datadog.android.rum.internal.domain.scope.RumViewManagerScope
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -22,13 +23,22 @@ internal object LateCrashIdentity {
         return UUID.nameUUIDFromBytes(parts.toString().toByteArray(Charsets.UTF_8)).toString()
     }
 
+    // Standalone supplemental events use the same label for name and URL. Older native
+    // reports have no foreground flag and keep the historical launch label.
+    fun supplementalViewName(inForeground: Boolean?): String =
+        if (inForeground == false) {
+            RumViewManagerScope.RUM_BACKGROUND_VIEW_NAME
+        } else {
+            RumViewManagerScope.RUM_APP_LAUNCH_VIEW_NAME
+        }
+
     fun redate(
         event: JsonObject,
         identity: String,
         date: Long,
         crashedAt: Long,
         alreadyCounted: Boolean,
-        supplemental: Boolean
+        supplementalViewName: String?
     ) {
         val payload = JsonParser.parseString(event.get("data").asString).asJsonObject
         val viewId = derivedId(identity, "view")
@@ -36,9 +46,9 @@ internal object LateCrashIdentity {
         payload.objectOrCreate("session").addProperty("id", derivedId(identity, "session"))
         val view = payload.objectOrCreate("view")
         view.addProperty("id", viewId)
-        if (supplemental) {
-            view.addProperty("name", "ApplicationLaunch")
-            view.addProperty("url", "ApplicationLaunch")
+        if (supplementalViewName != null) {
+            view.addProperty("name", supplementalViewName)
+            view.addProperty("url", supplementalViewName)
         }
         if (payload.get("type")?.asString == "view") {
             payload.objectOrCreate("session").addProperty("is_active", false)

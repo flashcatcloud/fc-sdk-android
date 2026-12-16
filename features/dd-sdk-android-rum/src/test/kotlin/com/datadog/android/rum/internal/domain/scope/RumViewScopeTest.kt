@@ -3685,6 +3685,8 @@ internal class RumViewScopeTest {
         argumentCaptor<ErrorEvent> {
             verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
 
+            assertThat(firstValue.view.inForeground).isNull()
+            assertThat(firstValue.session.sampled).isNull()
             assertThat(firstValue)
                 .apply {
                     hasErrorId()
@@ -4359,6 +4361,7 @@ internal class RumViewScopeTest {
             throwable = null,
             stacktrace = null,
             isFatal = true,
+            inForeground = false,
             threads = threads,
             attributes = attributes,
             sourceType = sourceType,
@@ -4371,7 +4374,10 @@ internal class RumViewScopeTest {
         // Then
         argumentCaptor<Any> {
             verify(mockWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
-            assertThat(firstValue as ErrorEvent)
+            val crash = firstValue as ErrorEvent
+            assertThat(crash.view.inForeground).isFalse()
+            assertThat(crash.session.sampled).isEqualTo(!fakeParentContext.sampledForError)
+            assertThat(crash)
                 .apply {
                     hasErrorId()
                     hasTimestamp(resolveExpectedTimestamp(fakeEvent.eventTime.timestamp))

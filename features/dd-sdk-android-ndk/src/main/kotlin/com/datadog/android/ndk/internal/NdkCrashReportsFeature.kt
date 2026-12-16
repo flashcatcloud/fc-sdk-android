@@ -17,6 +17,7 @@ import com.datadog.android.internal.utils.allowThreadDiskReads
 import com.datadog.android.internal.utils.allowThreadDiskWrites
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.privacy.TrackingConsentProviderCallback
+import com.datadog.android.rum.ForegroundStateTracker
 import java.io.File
 import java.lang.NullPointerException
 import java.util.concurrent.TimeUnit
@@ -32,6 +33,15 @@ internal class NdkCrashReportsFeature(
 ) : Feature, TrackingConsentProviderCallback, FeatureEventReceiver {
     private var nativeLibraryLoaded = false
     internal var crashBeacon: NdkCrashBeacon? = null
+
+    // The signal handler cannot query Android. Keep its snapshot current even with beacons off.
+    private val foregroundListener: (Boolean) -> Unit = { visible ->
+        // The initial callback precedes the first activity during a foreground cold start.
+        // On a return from the background, JVM crashes see a pending activity at onActivityCreated.
+        // The native snapshot follows visibility callbacks and stays in the background until onActivityStarted.
+        val launching = ForegroundStateTracker.backgroundTransitions == 0 && !ForegroundStateTracker.isInBackground()
+        updateForeground(visible || launching)
+    }
 
     override val name: String = Feature.NDK_CRASH_REPORTS_FEATURE_NAME
 
@@ -74,6 +84,8 @@ internal class NdkCrashReportsFeature(
         val appStartTimestamp =
             TimeUnit.MILLISECONDS.toNanos(nowMs) - nowElapsedNs + sdkCore.appStartTimeNs
         val appStartTimeMs = TimeUnit.NANOSECONDS.toMillis(appStartTimestamp)
+        (appContext as? Application)?.let { ForegroundStateTracker.register(it) }
+        ForegroundStateTracker.addListener(foregroundListener)
         registerSignalHandler(
             ndkCrashesDirs.absolutePath,
             consentToInt(internalSdkCore.trackingConsent),
@@ -106,6 +118,7 @@ internal class NdkCrashReportsFeature(
         sdkCore.removeEventReceiver(name)
         crashBeacon?.stop()
         crashBeacon = null
+        ForegroundStateTracker.removeListener(foregroundListener)
         unregisterSignalHandler()
     }
 
@@ -163,6 +176,8 @@ internal class NdkCrashReportsFeature(
     )
 
     private external fun unregisterSignalHandler()
+
+    private external fun updateForeground(inForeground: Boolean)
 
     private external fun updateTrackingConsent(consent: Int)
 

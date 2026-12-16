@@ -101,6 +101,7 @@ internal class DatadogLateCrashReporter(
         // The date the beacon was sent under: the intake derives the launch day of both from their
         // dates, and this launch's clock offset may not be the crashed process's.
         val crashDate = event["crashDate"] as? Long
+        val inForeground = event["inForeground"] as? Boolean
 
         if (timestamp == null || signalName == null || stacktrace == null || errorLogMessage == null) {
             sdkCore.internalLogger.log(
@@ -123,14 +124,13 @@ internal class DatadogLateCrashReporter(
                 return@withWriteContext
             }
             val lastViewEvent = (target as? CrashTarget.LastView)?.view
-                // No foreground state is persisted with a native crash: one with no view to attach
-                // to is taken as a crash during the application launch.
+                // Legacy native logs keep the launch fallback but leave the flag unknown.
                 ?: sessionViewFor(
                     target,
                     datadogContext,
                     // The beacon's date, when there is one: the error is dated by it too.
                     crashDate ?: (timestamp + datadogContext.time.serverTimeOffsetMs),
-                    inForeground = true
+                    inForeground = inForeground ?: true
                 )
                 ?: run {
                     consumed()
@@ -146,7 +146,8 @@ internal class DatadogLateCrashReporter(
                 stacktrace,
                 signalName,
                 null,
-                lastViewEvent
+                lastViewEvent,
+                inForeground
             ).let { errorEvent ->
                 errorEvent.copy(
                     date = crashDate ?: errorEvent.date,
@@ -225,6 +226,7 @@ internal class DatadogLateCrashReporter(
 
             // FLASHCAT FORK - before a session is drawn for it: an unreadable dump leaves the ANR to
             // the next launch, which must not find a draw already made.
+            val inForeground = CrashBeacon.isUserVisible(anrExitInfo.importance)
             val threadDumps = readThreadsDump(anrExitInfo)
             if (threadDumps.isEmpty()) return@withWriteContext
 
@@ -233,8 +235,7 @@ internal class DatadogLateCrashReporter(
                     target,
                     datadogContext,
                     anrExitInfo.timestamp + serverTimeOffsetMs,
-                    // The rule crash beacons use: a process the user could see.
-                    inForeground = CrashBeacon.isUserVisible(anrExitInfo.importance)
+                    inForeground = inForeground
                 )
                 ?: run {
                     // FLASHCAT FORK - the draw left its session out: drawn again later, an ANR
@@ -254,7 +255,8 @@ internal class DatadogLateCrashReporter(
                 threadDumps.mainThread?.stack.orEmpty(),
                 ANRException::class.java.canonicalName.orEmpty(),
                 threadDumps,
-                lastViewEvent
+                lastViewEvent,
+                inForeground
             ).let { error ->
                 error.copy(
                     error = error.error.copy(
@@ -329,6 +331,11 @@ internal class DatadogLateCrashReporter(
         val viewId = if (standalone) derivedId(identity, "view") else lastViewEvent.view.id
         val counted = old && !isNewSession && (lastViewEvent.view.crash?.count ?: 0) > 0
         val view = if (standalone) {
+            val label = if (supplemental) {
+                LateCrashIdentity.supplementalViewName(errorEvent.view.inForeground)
+            } else {
+                null
+            }
             lastViewEvent.copy(
                 date = date,
                 session = lastViewEvent.session.copy(
@@ -337,8 +344,8 @@ internal class DatadogLateCrashReporter(
                 ),
                 view = lastViewEvent.view.copy(
                     id = viewId,
-                    name = if (supplemental) "ApplicationLaunch" else lastViewEvent.view.name,
-                    url = if (supplemental) "ApplicationLaunch" else lastViewEvent.view.url,
+                    name = label ?: lastViewEvent.view.name,
+                    url = label ?: lastViewEvent.view.url,
                     timeSpent = 0,
                     isActive = false,
                     action = ViewEvent.Action(0),
@@ -637,7 +644,8 @@ internal class DatadogLateCrashReporter(
         stacktrace: String,
         errorType: String,
         threadDumps: List<ThreadDump>?,
-        viewEvent: ViewEvent
+        viewEvent: ViewEvent,
+        inForeground: Boolean?
     ): ErrorEvent {
         val connectivity = viewEvent.connectivity?.let {
             val connectivityStatus =
@@ -666,7 +674,8 @@ internal class DatadogLateCrashReporter(
             service = viewEvent.service,
             session = ErrorEvent.ErrorEventSession(
                 viewEvent.session.id,
-                ErrorEvent.ErrorEventSessionType.USER
+                ErrorEvent.ErrorEventSessionType.USER,
+                sampled = !viewEvent.isOnlyKnownHere
             ),
             source = viewEvent.source?.toJson()?.asString?.let {
                 ErrorEvent.ErrorEventSource.tryFromSource(
@@ -678,7 +687,8 @@ internal class DatadogLateCrashReporter(
                 id = viewEvent.view.id,
                 name = viewEvent.view.name,
                 referrer = viewEvent.view.referrer,
-                url = viewEvent.view.url
+                url = viewEvent.view.url,
+                inForeground = inForeground
             ),
             usr = if (!hasUserInfo) {
                 null
