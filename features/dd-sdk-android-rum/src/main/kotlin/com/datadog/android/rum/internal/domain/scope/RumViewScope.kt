@@ -721,7 +721,12 @@ internal open class RumViewScope(
         // if a cross-platform crash was already reported, do not send its native version
         if (crashCount > 0 && isFatal) return
 
-        val errorType = event.type ?: event.throwable?.javaClass?.canonicalName
+        val category = ErrorEvent.Category.tryFrom(event)
+        val errorType = if (category == ErrorEvent.Category.ANR) {
+            ANRException.ERROR_TYPE
+        } else {
+            event.type ?: event.throwable?.javaClass?.canonicalName
+        }
         val throwableMessage = event.throwable?.message ?: ""
         val message = if (throwableMessage.isNotBlank() && event.message != throwableMessage) {
             "${event.message}: $throwableMessage"
@@ -772,7 +777,7 @@ internal open class RumViewScope(
                     fingerprint = errorFingerprint,
                     type = errorType,
                     sourceType = event.sourceType.toSchemaSourceType(),
-                    category = ErrorEvent.Category.tryFrom(event),
+                    category = category,
                     threads = event.threads.map {
                         ErrorEvent.Thread(
                             name = it.name,

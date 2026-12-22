@@ -28,7 +28,6 @@ import com.datadog.android.rum.RumErrorSource
 import com.datadog.android.rum.assertj.ErrorEventAssert
 import com.datadog.android.rum.assertj.ViewEventAssert
 import com.datadog.android.rum.internal.anr.ANRDetectorRunnable
-import com.datadog.android.rum.internal.anr.ANRException
 import com.datadog.android.rum.internal.anr.AndroidTraceParser
 import com.datadog.android.rum.internal.domain.RumContext
 import com.datadog.android.rum.internal.domain.RumDataWriter
@@ -993,7 +992,7 @@ internal class DatadogLateCrashReporterTest {
                         fakeViewEvent.usr?.additionalProperties.orEmpty()
                     )
                 )
-                .hasErrorType(ANRException::class.java.canonicalName)
+                .hasErrorType("ANR")
                 .hasErrorCategory(ErrorEvent.Category.ANR)
                 .hasTimeSinceAppStart(null)
                 .hasDeviceInfo(
@@ -1078,7 +1077,7 @@ internal class DatadogLateCrashReporterTest {
                 .hasErrorSourceType(ErrorEvent.SourceType.ANDROID)
                 .hasTimestamp(fakeTimestamp + fakeServerOffset)
                 .hasNoUserInfo()
-                .hasErrorType(ANRException::class.java.canonicalName)
+                .hasErrorType("ANR")
                 .hasErrorCategory(ErrorEvent.Category.ANR)
                 .hasTimeSinceAppStart(null)
                 .hasDeviceInfo(
@@ -1211,7 +1210,7 @@ internal class DatadogLateCrashReporterTest {
                         fakeViewEvent.usr?.additionalProperties.orEmpty()
                     )
                 )
-                .hasErrorType(ANRException::class.java.canonicalName)
+                .hasErrorType("ANR")
                 .hasErrorCategory(ErrorEvent.Category.ANR)
                 .hasTimeSinceAppStart(null)
                 .hasDeviceInfo(

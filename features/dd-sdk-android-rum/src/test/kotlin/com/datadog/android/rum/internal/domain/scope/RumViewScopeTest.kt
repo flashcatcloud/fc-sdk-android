@@ -3925,6 +3925,7 @@ internal class RumViewScopeTest {
                     hasMessage(message)
                     hasErrorSource(source)
                     hasErrorCategory(ErrorEvent.Category.ANR)
+                    hasErrorType("ANR")
                     hasTimeSinceAppStart(null)
                     hasStackTrace(stacktrace)
                     isCrash(false)

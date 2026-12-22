@@ -11,4 +11,8 @@ internal class ANRException(thread: Thread) : Exception() {
     init {
         stackTrace = thread.stackTrace
     }
+
+    companion object {
+        const val ERROR_TYPE = "ANR"
+    }
 }
