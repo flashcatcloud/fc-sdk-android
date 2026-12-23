@@ -27,6 +27,7 @@ internal class DatadogExceptionHandler(
 ) : Thread.UncaughtExceptionHandler {
 
     private val contextRef = WeakReference(appContext)
+
     @Volatile
     private var previousHandler: Thread.UncaughtExceptionHandler? = null
 
@@ -90,8 +91,11 @@ internal class DatadogExceptionHandler(
         //  only?), we have to wait for the write in some other way
         // give some time to the persistence executor service to finish its tasks
         if (sdkCore is InternalSdkCore) {
+            // Cold starts can leave the crash write queued behind storage initialization.
+            // Finish as soon as writes drain, but never block the next handler indefinitely.
+            val timeout = if (rumFeature != null) RUM_CRASH_WRITE_TIMEOUT_MS else MAX_WAIT_FOR_IDLE_TIME_IN_MS
             val idled = (sdkCore.getPersistenceExecutorService() as? ThreadPoolExecutor)
-                ?.waitToIdle(MAX_WAIT_FOR_IDLE_TIME_IN_MS, sdkCore.internalLogger, sdkCore.timeProvider) ?: true
+                ?.waitToIdle(timeout, sdkCore.internalLogger, sdkCore.timeProvider) ?: true
             if (!idled) {
                 sdkCore.internalLogger.log(
                     InternalLogger.Level.WARN,
@@ -163,6 +167,7 @@ internal class DatadogExceptionHandler(
         internal const val LOGGER_NAME = CrashReportsFeature.CRASH_FEATURE_NAME
         internal const val MESSAGE = "Application crash detected"
         internal const val MAX_WAIT_FOR_IDLE_TIME_IN_MS = 100L
+        internal const val RUM_CRASH_WRITE_TIMEOUT_MS = 1_000L
         internal const val EXECUTOR_NOT_IDLED_WARNING_MESSAGE =
             "Datadog SDK is in an unexpected state due to an ongoing crash. " +
                 "Some events could be lost."

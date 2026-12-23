@@ -181,13 +181,35 @@ internal class DatadogExceptionHandlerTest {
 
         // Then
         verify(mockScheduledThreadExecutor)
-            .waitToIdle(DatadogExceptionHandler.MAX_WAIT_FOR_IDLE_TIME_IN_MS, mockInternalLogger, stubTimeProvider)
+            .waitToIdle(DatadogExceptionHandler.RUM_CRASH_WRITE_TIMEOUT_MS, mockInternalLogger, stubTimeProvider)
         mockInternalLogger.verifyLog(
             InternalLogger.Level.WARN,
             InternalLogger.Target.USER,
             DatadogExceptionHandler.EXECUTOR_NOT_IDLED_WARNING_MESSAGE,
             mode = never()
         )
+    }
+
+    @Test
+    fun `M wait beyond the previous deadline W a RUM crash write is still pending at startup`() {
+        val executor: ThreadPoolExecutor = mock {
+            whenever(it.taskCount).thenReturn(1L)
+            whenever(it.completedTaskCount).thenReturn(0L, 0L, 1L)
+        }
+        whenever(mockSdkCore.getPersistenceExecutorService()) doReturn executor
+        whenever(mockSdkCore.timeProvider) doReturn mockTimeProvider
+        whenever(mockTimeProvider.getDeviceElapsedTimeNanos()).thenReturn(0L, 150_000_000L, 200_000_000L)
+        testedHandler.register()
+
+        testedHandler.uncaughtException(Thread.currentThread(), fakeThrowable)
+
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            DatadogExceptionHandler.EXECUTOR_NOT_IDLED_WARNING_MESSAGE,
+            mode = never()
+        )
+        verify(mockPreviousHandler).uncaughtException(Thread.currentThread(), fakeThrowable)
     }
 
     @Test
@@ -199,7 +221,7 @@ internal class DatadogExceptionHandlerTest {
         }
         whenever(mockSdkCore.getPersistenceExecutorService()) doReturn mockScheduledThreadExecutor
         whenever(mockSdkCore.timeProvider) doReturn mockTimeProvider
-        val timeoutNs = DatadogExceptionHandler.MAX_WAIT_FOR_IDLE_TIME_IN_MS * 1_000_000L
+        val timeoutNs = DatadogExceptionHandler.RUM_CRASH_WRITE_TIMEOUT_MS * 1_000_000L
         whenever(mockTimeProvider.getDeviceElapsedTimeNanos())
             .thenReturn(fakeElapsedTimeNs)
             .thenReturn(fakeElapsedTimeNs + timeoutNs + 1)

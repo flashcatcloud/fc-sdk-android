@@ -28,6 +28,14 @@ internal class CpuUsageReaderTest {
     }
 
     @Test
+    fun `accepts repeated whitespace and rejects missing or malformed tick fields`() {
+        assertThat(CpuUsageReader.cpuTicks(stat("17", "5").replace(" ", "  \t"))).isEqualTo(22.0)
+        assertThat(CpuUsageReader.cpuTicks(stat("1", "2").substringBeforeLast(" 2 0 0"))).isNull()
+        assertThat(CpuUsageReader.cpuTicks(stat("1", "-2"))).isNull()
+        assertThat(CpuUsageReader.cpuTicks(stat("1", "42x"))).isNull()
+    }
+
+    @Test
     fun `uses actual clock tick frequency and reads the main thread separately`() {
         val process = File(directory, "process").apply { writeText(stat("100", "50")) }
         val main = File(directory, "main").apply { writeText(stat("20", "5")) }

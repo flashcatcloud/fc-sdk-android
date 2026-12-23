@@ -32,16 +32,26 @@ internal class CpuUsageReader(
     internal companion object {
         private const val NANOS_PER_SECOND = 1_000_000_000.0
         private const val USER_TIME_INDEX = 11
-        private const val SYSTEM_TIME_INDEX = 12
 
         // comm (field 2) may contain spaces and parentheses. Fields after its LAST ')' start at state (3).
         fun cpuTicks(stat: String): Double? {
             val end = stat.lastIndexOf(')')
             if (end < 0) return null
-            val fields = stat.substring(end + 1).trim().split(Regex("\\s+"))
-            val user = fields.getOrNull(USER_TIME_INDEX)?.toDoubleOrNull() ?: return null
-            val system = fields.getOrNull(SYSTEM_TIME_INDEX)?.toDoubleOrNull() ?: return null
-            return (user + system).takeIf { user >= 0 && system >= 0 && it.isFinite() }
+            // Stop at stime. Avoid compiling a regex and splitting every field on every sample.
+            var start = end + 1
+            repeat(USER_TIME_INDEX) {
+                while (start < stat.length && stat[start].isWhitespace()) start++
+                while (start < stat.length && !stat[start].isWhitespace()) start++
+            }
+            fun nextTicks(): Long? {
+                while (start < stat.length && stat[start].isWhitespace()) start++
+                val first = start
+                while (start < stat.length && !stat[start].isWhitespace()) start++
+                return stat.substring(first, start).toLongOrNull()?.takeIf { it >= 0 }
+            }
+            val user = nextTicks() ?: return null
+            val system = nextTicks() ?: return null
+            return user.toDouble() + system
         }
     }
 }
