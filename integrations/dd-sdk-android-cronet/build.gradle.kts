@@ -53,7 +53,7 @@ dependencies {
     // The tests exercise the newer Proxy API absent from the compile-time cronet version.
     // Pinned, not "+": a floating version resolves to whatever Chromium ships next and
     // has already broken this module's compilation once.
-    testImplementation("${libs.cronetApi.get().module}:143.7445.0")
+    testImplementation(libs.cronetTestApi)
     testImplementation(testFixtures(project(":dd-sdk-android-core")))
     testImplementation(testFixtures(project(":dd-sdk-android-internal")))
     testImplementation(testFixtures(project(":features:dd-sdk-android-rum")))

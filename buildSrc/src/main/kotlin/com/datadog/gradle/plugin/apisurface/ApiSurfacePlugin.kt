@@ -67,11 +67,8 @@ class ApiSurfacePlugin : Plugin<Project> {
             if (name == "compileDebugKotlin") {
                 finalizedBy(generateCompilerMetaTask)
             }
-            // Java API generation task does a clean-up of all files in the output
-            // folder, so let it run first
-            if (target.plugins.hasPlugin(GEN_JAVA_API_LAYOUT_PLUGIN)) {
-                finalizedBy(TASK_GEN_JAVA_API_SURFACE)
-            }
+            // apiCheck reads the committed Java baseline. Regenerate it only via apiDump
+            // or checkApiSurfaceChanges, never as a side effect of compiling its input.
             finalizedBy(generateApiSurfaceTask)
         }
     }

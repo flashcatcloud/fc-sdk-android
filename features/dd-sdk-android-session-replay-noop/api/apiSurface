@@ -34,6 +34,8 @@ object com.datadog.android.sessionreplay.SessionReplay
   fun stopRecording(com.datadog.android.api.SdkCore = Datadog.getInstance())
 class com.datadog.android.sessionreplay.SessionReplayConfiguration
   class Builder
+    constructor()
+    constructor(Float = 100.0f)
     fun setSampleRate(Float): Builder
     fun useCustomEndpoint(String): Builder
     fun setPrivacy(SessionReplayPrivacy): Builder
@@ -42,6 +44,9 @@ class com.datadog.android.sessionreplay.SessionReplayConfiguration
     fun setTouchPrivacy(TouchPrivacy): Builder
     fun setTextAndInputPrivacy(TextAndInputPrivacy): Builder
     fun setSystemRequirementsConfiguration(SystemRequirementsConfiguration): Builder
+    fun setDynamicOptimizationEnabled(Boolean): Builder
+    fun setSystemRequirements(SystemRequirementsConfiguration): Builder
+    fun startRecordingImmediately(Boolean): Builder
     fun build(): SessionReplayConfiguration
 interface com.datadog.android.sessionreplay.SessionReplayInternalCallback
   fun addResourceItem(String, ByteArray, String)
