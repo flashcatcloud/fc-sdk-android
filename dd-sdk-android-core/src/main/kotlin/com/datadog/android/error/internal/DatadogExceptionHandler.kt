@@ -58,7 +58,9 @@ internal class DatadogExceptionHandler(
     // region DatadogExceptionHandler
 
     fun register() {
-        previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        val current = Thread.getDefaultUncaughtExceptionHandler()
+        if (current === this) return
+        previousHandler = current
         Thread.setDefaultUncaughtExceptionHandler(this)
     }
 

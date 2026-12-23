@@ -191,6 +191,17 @@ internal class DatadogExceptionHandlerTest {
     }
 
     @Test
+    fun `M preserve the previous handler W the same handler is registered twice`() {
+        // The first registration happens in set up.
+        testedHandler.register()
+
+        testedHandler.uncaughtException(Thread.currentThread(), fakeThrowable)
+
+        verify(mockPreviousHandler).uncaughtException(Thread.currentThread(), fakeThrowable)
+        verify(mockRumFeatureScope).sendEvent(any())
+    }
+
+    @Test
     fun `M wait beyond the previous deadline W a RUM crash write is still pending at startup`() {
         val executor: ThreadPoolExecutor = mock {
             whenever(it.taskCount).thenReturn(1L)
@@ -199,7 +210,6 @@ internal class DatadogExceptionHandlerTest {
         whenever(mockSdkCore.getPersistenceExecutorService()) doReturn executor
         whenever(mockSdkCore.timeProvider) doReturn mockTimeProvider
         whenever(mockTimeProvider.getDeviceElapsedTimeNanos()).thenReturn(0L, 150_000_000L, 200_000_000L)
-        testedHandler.register()
 
         testedHandler.uncaughtException(Thread.currentThread(), fakeThrowable)
 
