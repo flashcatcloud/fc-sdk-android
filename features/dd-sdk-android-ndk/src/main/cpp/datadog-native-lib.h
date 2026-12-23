@@ -5,6 +5,7 @@
  */
 
 #include <jni.h>
+#include <stdbool.h>
 
 #ifndef DATADOG_NATIVE_LIB_H
 #define DATADOG_NATIVE_LIB_H
@@ -20,7 +21,10 @@ void update_tracking_consent(jint consent);
 
 void update_app_start_time_millis(jlong time_ms);
 
+bool is_app_in_foreground(void);
+
 void write_crash_report(int signum,
+                        bool foreground,
                         const char *signal_name,
                         const char *error_message,
                         const char *error_stacktrace);

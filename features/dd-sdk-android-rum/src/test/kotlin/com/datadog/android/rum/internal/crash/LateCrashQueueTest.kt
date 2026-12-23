@@ -216,6 +216,30 @@ internal class LateCrashQueueTest {
     }
 
     @Test
+    fun `M keep both events in Background W a supplemental crash expires in the queue`() {
+        val view = """{"type":"view","session":{"sampled_for_error":true},"view":{"name":"Checkout"}}"""
+        val error = """{"type":"error","view":{"in_foreground":false,"name":"Checkout"}}"""
+        succeeds = false
+        queue().submit(
+            "crash",
+            { listOf(RawBatchEvent(view.toByteArray()), RawBatchEvent(error.toByteArray())) },
+            crashedAtMs = clock
+        ) { consumed++ }
+
+        clock += java.util.concurrent.TimeUnit.HOURS.toMillis(24)
+        succeeds = true
+        queue().resume()
+
+        assertThat(writes).hasSize(2)
+        assertThat(writes.last()).hasSize(2)
+        writes.last().forEach {
+            val sentView = com.google.gson.JsonParser.parseString(it).asJsonObject.getAsJsonObject("view")
+            assertThat(sentView.get("name").asString).isEqualTo("Background")
+            assertThat(sentView.get("url").asString).isEqualTo("Background")
+        }
+    }
+
+    @Test
     fun `M move aged pending crash to stable standalone identities and metadata`() {
         val view = """
             {

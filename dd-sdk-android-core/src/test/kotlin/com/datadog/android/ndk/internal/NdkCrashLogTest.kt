@@ -37,6 +37,16 @@ internal class NdkCrashLogTest {
         // THEN
         assertThat(deserializedLog).isEqualTo(fakeNdkCrashLog)
     }
+
+    @Test
+    fun `M preserve foreground and background W round trip`(@Forgery crash: NdkCrashLog) {
+        listOf(true, false).forEach { foreground ->
+            val json = crash.copy(inForeground = foreground).toJson()
+            assertThat(json).contains("\"in_foreground\":$foreground")
+            assertThat(NdkCrashLog.fromJson(json).inForeground).isEqualTo(foreground)
+        }
+    }
+
     @Test
     fun `M preserve crashed process ID W round trip`(@Forgery crash: NdkCrashLog) {
         val withPid = crash.copy(processId = 12345L)
@@ -45,8 +55,8 @@ internal class NdkCrashLogTest {
 
     @Test
     fun `M read legacy native crash W process ID is absent`(@Forgery crash: NdkCrashLog) {
-        val legacy = crash.copy(processId = null)
-        assertThat(legacy.toJson()).doesNotContain("process_id")
+        val legacy = crash.copy(processId = null, inForeground = null)
+        assertThat(legacy.toJson()).doesNotContain("process_id", "in_foreground")
         assertThat(NdkCrashLog.fromJson(legacy.toJson())).isEqualTo(legacy)
     }
 

@@ -1,5 +1,6 @@
 # Unreleased
 
+* [FEATURE] RUM: JVM crashes, native crashes and fatal ANRs report whether the app was visible at the crash and whether the session was sampled normally or kept only on error. Foreground crash beacons include the same flags. If you construct or copy `ErrorEvent.ErrorEventSession` directly, recompile against the new model. Java callers should pass the new trailing `sampled` argument (nullable).
 * [CHANGE] RUM: fatal and non-fatal ANRs now report `ANR` as the error type. Update filters and alerts that match `com.datadog.android.rum.internal.anr.ANRException` to include both names when querying across SDK versions.
 * [FIX] RUM: count device deep sleep toward the 15-minute inactivity timeout and the 4-hour session limit. Returning after a long sleep can now start a new session instead of extending the previous one. After upgrading, you may see more sessions and a shorter average session duration.
 * [FIX] NDK Crash Reports: keep the terminating NUL of a truncated native backtrace inside its buffer. A backtrace longer than the buffer previously wrote one byte past the end, which could corrupt memory while a native crash was being handled.

@@ -23,6 +23,16 @@
           "const": "error",
           "readOnly": true
         },
+        "session": {
+          "type": "object",
+          "properties": {
+            "sampled": {
+              "type": "boolean",
+              "description": "Whether the crashed session was in the regular sample.",
+              "readOnly": true
+            }
+          }
+        },
         "error": {
           "type": "object",
           "description": "Error properties",

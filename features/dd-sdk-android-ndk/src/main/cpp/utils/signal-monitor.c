@@ -149,6 +149,8 @@ void uninstall_handlers() {
 }
 
 void handle_signal(int signum, siginfo_t *info, void *user_context) {
+    // Freeze visibility before unwinding. Activity callbacks can still run on another thread.
+    const bool foreground = is_app_in_foreground();
     // FLASHCAT FORK - a crash while the crash beacon of an earlier one is under way keeps that
     // earlier crash's report and lets it end the process. Only reachable with the beacon on.
     if (crash_beacon_installed && !crash_beacon_try_claim(signum)) {
@@ -176,6 +178,7 @@ void handle_signal(int signum, siginfo_t *info, void *user_context) {
 
 
             write_crash_report(signal,
+                               foreground,
                                handled_signals[i].signal_name,
                                handled_signals[i].signal_error_message,
                                backtrace_scratch);

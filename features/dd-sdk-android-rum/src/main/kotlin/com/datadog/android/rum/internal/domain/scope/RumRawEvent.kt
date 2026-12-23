@@ -126,7 +126,9 @@ internal sealed class RumRawEvent {
         val errorId: String? = null,
         val beacon: ErrorEvent.Beacon? = null,
         // Already corrected by the offset used by the beacon; do not apply the view offset again.
-        val crashDate: Long? = null
+        val crashDate: Long? = null,
+        // Snapshot before dispatch. The view may be synthetic or still describe the last screen.
+        val inForeground: Boolean = !ForegroundStateTracker.isInBackground()
     ) : RumRawEvent()
 
     internal data class ResourceSent(

@@ -1202,7 +1202,8 @@ internal class RumFeature(
                 timeSinceAppStartMs = error.get("time_since_app_start").asLong,
                 waitTimeoutMs = (pending.remainingMs() - JVM_BEACON_RESULT_MARGIN_MS).coerceAtLeast(0),
                 reservation = reservation,
-                persistedDate = report.get("date").asLong
+                persistedDate = report.get("date").asLong,
+                persistedForeground = report.getAsJsonObject("view").get("in_foreground")?.asBoolean
             )
         } catch (_: Throwable) {
             // Never enqueue another copy. A failed/slow write skips networking; a failed beacon

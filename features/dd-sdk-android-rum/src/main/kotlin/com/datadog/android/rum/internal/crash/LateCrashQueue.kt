@@ -154,6 +154,23 @@ internal class LateCrashQueue(
         }
     }
 
+    // The view carries the sampling decision, while only the error records foreground state.
+    // Read both before renaming either event so delivery order cannot change the result.
+    private fun supplementalViewName(events: JsonArray): String? {
+        var supplemental = false
+        var inForeground: Boolean? = null
+        events.forEach { event ->
+            val payload = JsonParser.parseString(event.asJsonObject.get("data").asString).asJsonObject
+            when (payload.get("type")?.asString) {
+                "view" -> supplemental = payload.getAsJsonObject("session")
+                    ?.get("sampled_for_error")?.asBoolean == true
+                "error" -> inForeground = payload.getAsJsonObject("view")?.get("in_foreground")
+                    ?.takeIf { it.isJsonPrimitive }?.asBoolean
+            }
+        }
+        return if (supplemental) LateCrashIdentity.supplementalViewName(inForeground) else null
+    }
+
     private fun deliver(records: JsonObject, id: String, consumed: () -> Unit) {
         if (!canWrite()) {
             finish()
@@ -164,11 +181,7 @@ internal class LateCrashQueue(
         if (datedAt != null && now() - datedAt > MAX_EVENT_AGE_MS) {
             val date = now()
             val events = record.getAsJsonArray("expiry_events") ?: record.getAsJsonArray("events")
-            val supplemental = events.any { value ->
-                val payload = JsonParser.parseString(value.asJsonObject.get("data").asString).asJsonObject
-                payload.get("type")?.asString == "view" &&
-                    payload.getAsJsonObject("session")?.get("sampled_for_error")?.asBoolean == true
-            }
+            val label = supplementalViewName(events)
             events.forEach { value ->
                 LateCrashIdentity.redate(
                     value.asJsonObject,
@@ -176,7 +189,7 @@ internal class LateCrashQueue(
                     date + record.get("offset").asLong,
                     record.get("crashed_at").asLong,
                     record.get("already_counted")?.asBoolean ?: false,
-                    supplemental
+                    label
                 )
             }
             record.add("events", events)

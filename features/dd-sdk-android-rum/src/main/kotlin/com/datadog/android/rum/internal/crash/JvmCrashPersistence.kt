@@ -144,9 +144,11 @@ internal class JvmCrashPersistence(private val directory: () -> File?) {
 
         fun rumContext(report: JsonObject): RumContext {
             val view = report.getAsJsonObject("view")
+            val session = report.getAsJsonObject("session")
             return RumContext(
                 applicationId = report.getAsJsonObject("application").get("id").asString,
-                sessionId = report.getAsJsonObject("session").get("id").asString,
+                sessionId = session.get("id").asString,
+                sampledForError = session.get("sampled")?.asBoolean == false,
                 isSessionActive = true,
                 sessionState = RumSessionScope.State.TRACKED,
                 viewId = view.get("id").asString,
@@ -156,15 +158,13 @@ internal class JvmCrashPersistence(private val directory: () -> File?) {
         }
 
         /**
-         * FLASHCAT FORK - the report does not say whether its session is kept only on error, so
-         * that is taken from the RUM context of [datadogContext], read at the crash, as long as it
-         * is still the report's session.
+         * Keep the persisted decision across session changes. Older reports may lack the flag.
          */
         fun RumContext.withSampledForErrorOf(datadogContext: DatadogContext): RumContext {
             val live = RumContext.fromFeatureContext(
                 datadogContext.featuresContext[Feature.RUM_FEATURE_NAME].orEmpty()
             )
-            return copy(sampledForError = live.sessionId == sessionId && live.sampledForError)
+            return copy(sampledForError = sampledForError || (live.sessionId == sessionId && live.sampledForError))
         }
     }
 }
