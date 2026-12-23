@@ -253,7 +253,7 @@ internal class DatadogLateCrashReporter(
                 // TODO RUM-3780 support reporting `error.time_since_app_start` for fatal ANRs
                 null,
                 threadDumps.mainThread?.stack.orEmpty(),
-                ANRException::class.java.canonicalName.orEmpty(),
+                ANRException.ERROR_TYPE,
                 threadDumps,
                 lastViewEvent,
                 inForeground

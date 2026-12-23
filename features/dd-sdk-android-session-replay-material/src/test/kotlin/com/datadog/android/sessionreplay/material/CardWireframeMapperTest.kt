@@ -148,6 +148,12 @@ class CardWireframeMapperTest {
             .thenReturn(fakeStrokeColorHexString)
         whenever(mockBackgroundColorStateList.defaultColor).thenReturn(fakeBackgroundColor)
         whenever(mockStrokeColorStateList.defaultColor).thenReturn(fakeStrokeColor)
+        whenever(mockBackgroundColorStateList.getColorForState(mockCardView.drawableState, fakeBackgroundColor))
+            .thenReturn(fakeBackgroundColor)
+        whenever(mockBackgroundColorStateList.getColorForState(mockMaterialCardView.drawableState, fakeBackgroundColor))
+            .thenReturn(fakeBackgroundColor)
+        whenever(mockStrokeColorStateList.getColorForState(mockMaterialCardView.drawableState, fakeStrokeColor))
+            .thenReturn(fakeStrokeColor)
         testedCardWireframeMapper = CardWireframeMapper(
             viewIdentifierResolver = mockViewIdentifierResolver,
             colorStringFormatter = mockColorStringFormatter,
@@ -224,6 +230,21 @@ class CardWireframeMapperTest {
 
         // Then
         assertThat(actual).isEqualTo(expected)
+    }
+
+    @Test
+    fun `M use current checked colors W material card state changes`() {
+        val state = intArrayOf(android.R.attr.state_checked)
+        whenever(mockMaterialCardView.drawableState).thenReturn(state)
+        whenever(mockBackgroundColorStateList.getColorForState(state, fakeBackgroundColor)).thenReturn(123)
+        whenever(mockStrokeColorStateList.getColorForState(state, fakeStrokeColor)).thenReturn(456)
+        whenever(mockColorStringFormatter.formatColorAsHexString(123)).thenReturn("#00007bff")
+        whenever(mockColorStringFormatter.formatColorAsHexString(456)).thenReturn("#0001c8ff")
+        val actual = testedCardWireframeMapper.map(
+            mockMaterialCardView, fakeMappingContext, mockAsyncJobStatusCallback, mockInternalLogger
+        ).single() as MobileSegment.Wireframe.ShapeWireframe
+        assertThat(actual.shapeStyle?.backgroundColor).isEqualTo("#00007bff")
+        assertThat(actual.border?.color).isEqualTo("#0001c8ff")
     }
 
     private fun mockCardView(): CardView {

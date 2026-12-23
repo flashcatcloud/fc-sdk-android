@@ -1,7 +1,7 @@
 # Unreleased
 
 * [FEATURE] RUM: JVM crashes, native crashes and fatal ANRs report whether the app was visible at the crash and whether the session was sampled normally or kept only on error. Foreground crash beacons include the same flags. If you construct or copy `ErrorEvent.ErrorEventSession` directly, recompile against the new model. Java callers should pass the new trailing `sampled` argument (nullable).
-
+* [CHANGE] RUM: fatal and non-fatal ANRs now report `ANR` as the error type. Update filters and alerts that match `com.datadog.android.rum.internal.anr.ANRException` to include both names when querying across SDK versions.
 * [FIX] RUM: count device deep sleep toward the 15-minute inactivity timeout and the 4-hour session limit. Returning after a long sleep can now start a new session instead of extending the previous one. After upgrading, you may see more sessions and a shorter average session duration.
 * [FIX] NDK Crash Reports: keep the terminating NUL of a truncated native backtrace inside its buffer. A backtrace longer than the buffer previously wrote one byte past the end, which could corrupt memory while a native crash was being handled.
 * [FIX] Core: keep uploading after an unexpected failure. An exception thrown while reading or uploading a batch, or by a custom `UploadSchedulerStrategy`, used to stop all later uploads of that feature until the app restarted; the next upload is now always scheduled (after one minute if the strategy itself failed). A batch whose upload threw stays on disk and is retried after the next app start.
@@ -16,6 +16,7 @@
 
 ---
 * [DOCS] Document the recommended OkHttp version. The SDK uses your application's OkHttp, for its own uploads and in `dd-sdk-android-okhttp`; use OkHttp 4.12.1 or newer (4.x), or 5.5.1 or newer (5.x), which block 8 compromised eMudhra intermediate certificates on devices without Google Play Services. OkHttp 4.9.0 and newer keep working, no code change is required.
+* [FIX] Session Replay: restore standard Material button backgrounds, state-dependent tint, rounded corners, strokes and insets on all four sides as shapes. Material card and shape fill colors now follow the current drawable state. Requires `MaterialExtensionSupport`; image privacy settings are unchanged.
 
 # 0.7.7 / 2026-12-04
 
