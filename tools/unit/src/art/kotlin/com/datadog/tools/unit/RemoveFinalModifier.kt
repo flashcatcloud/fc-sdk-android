@@ -18,7 +18,7 @@ internal object RemoveFinalModifier {
         } catch (e: NoSuchFieldException) {
             Field::class.java.getDeclaredField("accessFlags")
         }
-        
+
         modifiersField.apply {
             isAccessible = true
         }.set(field, field.modifiers and Modifier.FINAL.inv())

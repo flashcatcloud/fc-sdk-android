@@ -69,9 +69,11 @@ tasks.register("publishAll") {
     description = "Publish all modules to Maven Central Portal"
     group = "publishing"
 
-    dependsOn(subprojects.mapNotNull {
-        it.tasks.findByName("publishAllPublicationsToMavenCentralRepository")
-    })
+    dependsOn(
+        subprojects.mapNotNull {
+            it.tasks.findByName("publishAllPublicationsToMavenCentralRepository")
+        }
+    )
 }
 
 // Releases are staged under build/publish/staging and uploaded to the Central Portal as one

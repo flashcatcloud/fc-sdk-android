@@ -61,8 +61,14 @@ internal object NoOpFlagsClient : FlagsClient {
     override fun resolveDoubleValue(flagKey: String, defaultValue: Double): Double = defaultValue
     override fun resolveIntValue(flagKey: String, defaultValue: Int): Int = defaultValue
     override fun resolveStructureValue(flagKey: String, defaultValue: JSONObject): JSONObject = defaultValue
-    override fun resolveStructureValue(flagKey: String, defaultValue: Map<String, Any?>): Map<String, Any?> = defaultValue
-    override fun <T : Any> resolve(flagKey: String, defaultValue: T): ResolutionDetails<T> = ResolutionDetails(defaultValue)
+    override fun resolveStructureValue(
+        flagKey: String,
+        defaultValue: Map<String, Any?>
+    ): Map<String, Any?> = defaultValue
+    override fun <T : Any> resolve(
+        flagKey: String,
+        defaultValue: T
+    ): ResolutionDetails<T> = ResolutionDetails(defaultValue)
     override val state: StateObservable = object : StateObservable {
         override fun getCurrentState(): FlagsClientState = FlagsClientState.READY
         override fun addListener(listener: FlagsStateListener) {}

@@ -143,7 +143,6 @@ fun Project.detektCustomConfig() {
             }
         }
 
-
         args("-cp", dependencies)
     }
 }

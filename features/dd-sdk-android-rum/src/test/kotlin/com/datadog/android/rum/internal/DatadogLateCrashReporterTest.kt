@@ -18,11 +18,10 @@ import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.RawBatchEvent
-import com.datadog.android.core.persistence.Serializer
-import com.datadog.android.rum.internal.domain.event.RumEventMeta
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.feature.event.ThreadDump
 import com.datadog.android.core.internal.persistence.Deserializer
+import com.datadog.android.core.persistence.Serializer
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.rum.RumErrorSource
 import com.datadog.android.rum.assertj.ErrorEventAssert
@@ -31,6 +30,7 @@ import com.datadog.android.rum.internal.anr.ANRDetectorRunnable
 import com.datadog.android.rum.internal.anr.AndroidTraceParser
 import com.datadog.android.rum.internal.domain.RumContext
 import com.datadog.android.rum.internal.domain.RumDataWriter
+import com.datadog.android.rum.internal.domain.event.RumEventMeta
 import com.datadog.android.rum.internal.domain.scope.toErrorSchemaType
 import com.datadog.android.rum.model.ErrorEvent
 import com.datadog.android.rum.model.ViewEvent
@@ -1309,7 +1309,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            sampledForError = false
+        )
         val mockAnrExitInfo = anrExitInfo(fakeTimestamp, ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND)
         whenever(mockAndroidTraceParser.parse(any())) doReturn emptyList()
 
@@ -1652,7 +1657,12 @@ internal class DatadogLateCrashReporterTest {
         @FloatForgery(min = 0f, max = 100f) fakeSampleRate: Float
     ) {
         // Given
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, fakeSampleRate, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            fakeSampleRate,
+            sampledForError = false
+        )
         val offset = fakeDatadogContext.time.serverTimeOffsetMs
 
         // When
@@ -1687,7 +1697,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given - the crashed process's clock offset, kept with the beacon, is not this launch's
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            sampledForError = false
+        )
         val fakeCrashDate = fakeTimestamp + fakeDatadogContext.time.serverTimeOffsetMs + 90_000L
         val fakeEvent = ndkCrash(fakeTimestamp, lastViewEvent = null) + mapOf(
             "crashId" to "6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -1714,7 +1729,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 0f, sampledForError = true)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            0f,
+            sampledForError = true
+        )
 
         // When
         testedHandler.handleNdkCrashEvent(ndkCrash(fakeTimestamp, lastViewEvent = null), mockRumWriter)
@@ -1749,7 +1769,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            sampledForError = false
+        )
         val marker = untrackedMarker(date = fakeTimestamp - 1_000)
 
         // When
@@ -1769,7 +1794,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given - marked before the crashed run started
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            sampledForError = false
+        )
         val marker = untrackedMarker(date = fakeTimestamp - 6_000)
 
         // When
@@ -1864,7 +1894,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given - drawn after the crash: a session of a later run
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            false
+        )
         val drawn = DatadogLateCrashReporter.CrashSession("later-session", fakeApplicationId, 100f, false)
         val marker = trackedMarker(drawn, date = fakeTimestamp + 1_000)
 
@@ -1888,7 +1923,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given - no sample rate: nothing to report the session as it was drawn with
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            false
+        )
         val drawn = DatadogLateCrashReporter.CrashSession("broken-session", fakeApplicationId, 100f, false)
         val marker = trackedMarker(drawn, date = fakeTimestamp - 1_000).apply {
             getAsJsonObject("fc_tracked_session").remove("sample_rate")
@@ -1914,7 +1954,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given - marked before the crashed run started
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            false
+        )
         val drawn = DatadogLateCrashReporter.CrashSession("earlier-session", fakeApplicationId, 100f, false)
         val marker = trackedMarker(drawn, date = fakeTimestamp - 6_000)
 
@@ -1938,7 +1983,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given - drawn within the crashed run, but long enough ago for its session to have ended
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            false
+        )
         val drawn = DatadogLateCrashReporter.CrashSession("ended-session", fakeApplicationId, 100f, false)
         val age = DatadogLateCrashReporter.VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD + 60_000L
         val crashTimestamp = fakeTimestamp + age
@@ -1964,7 +2014,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            sampledForError = false
+        )
         val fakeViewEvent = viewEvent.copy(
             date = 1_000_000_000L,
             view = viewEvent.view.copy(timeSpent = 0L)
@@ -1987,7 +2042,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            sampledForError = false
+        )
         val fakeViewEvent = viewEvent.copy(
             date = 1_000_000_000L,
             view = viewEvent.view.copy(timeSpent = TimeUnit.SECONDS.toNanos(1))
@@ -2041,7 +2101,12 @@ internal class DatadogLateCrashReporterTest {
         forge: Forge
     ) {
         // Given
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            sampledForError = false
+        )
         whenever(mockAndroidTraceParser.parse(any())) doReturn forge.anrCrashThreadDump()
         val mockAnrExitInfo = anrExitInfo(fakeTimestamp, ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND)
 
@@ -2072,7 +2137,12 @@ internal class DatadogLateCrashReporterTest {
         forge: Forge
     ) {
         // Given
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            sampledForError = false
+        )
         whenever(mockAndroidTraceParser.parse(any())) doReturn forge.anrCrashThreadDump()
         val mockAnrExitInfo = anrExitInfo(fakeTimestamp, ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED)
 
@@ -2095,7 +2165,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            sampledForError = false
+        )
         val mockAnrExitInfo = anrExitInfo(fakeTimestamp, ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND)
 
         // When
@@ -2113,7 +2188,12 @@ internal class DatadogLateCrashReporterTest {
         @StringForgery fakeApplicationId: String
     ) {
         // Given
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            sampledForError = false
+        )
         val mockAnrExitInfo = anrExitInfo(fakeTimestamp, ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND)
 
         // When
@@ -2172,7 +2252,12 @@ internal class DatadogLateCrashReporterTest {
         forge: Forge
     ) {
         // Given - the last view was never consumed: a run in between ended without writing one
-        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, fakeApplicationId, 100f, sampledForError = false)
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(
+            DRAWN_SESSION_ID,
+            fakeApplicationId,
+            100f,
+            sampledForError = false
+        )
         val fakeViewEvent = viewEvent.copy(
             date = 1_000_000_000L,
             view = viewEvent.view.copy(timeSpent = TimeUnit.SECONDS.toNanos(1))
@@ -2306,9 +2391,13 @@ internal class DatadogLateCrashReporterTest {
                 else -> error("unexpected event")
             }
         }
-        val writer = RumDataWriter(serializer, object : Serializer<RumEventMeta> {
-            override fun serialize(model: RumEventMeta): String = "{}"
-        }, mockSdkCore)
+        val writer = RumDataWriter(
+            serializer,
+            object : Serializer<RumEventMeta> {
+                override fun serialize(model: RumEventMeta): String = "{}"
+            },
+            mockSdkCore
+        )
         testedHandler.handleNdkCrashEvent(event, writer)
         val captured = argumentCaptor<RawBatchEvent>()
         verify(mockEventBatchWriter, times(2)).write(captured.capture(), anyOrNull(), eq(EventType.CRASH))
@@ -2338,12 +2427,12 @@ internal class DatadogLateCrashReporterTest {
         // These fixtures test ownership, with a freshly recovered crash. Age has dedicated tests.
         whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn timestamp
         return mapOf(
-        "timestamp" to timestamp,
-        "timeSinceAppStartMs" to timeSinceAppStartMs,
-        "signalName" to "SIGSEGV",
-        "stacktrace" to "stack",
-        "message" to "NDK crash detected with signal: SIGSEGV",
-        "lastViewEvent" to lastViewEvent
+            "timestamp" to timestamp,
+            "timeSinceAppStartMs" to timeSinceAppStartMs,
+            "signalName" to "SIGSEGV",
+            "stacktrace" to "stack",
+            "message" to "NDK crash detected with signal: SIGSEGV",
+            "lastViewEvent" to lastViewEvent
         )
     }
 
@@ -2395,6 +2484,7 @@ internal class DatadogLateCrashReporterTest {
         NULL,
         WRONG_TYPE
     }
+
     @Test
     fun `M old fully sampled crash preserves sample provenance`(@Forgery original: ViewEvent) {
         val timestamp = 1_700_000_000_000L
@@ -2425,6 +2515,7 @@ internal class DatadogLateCrashReporterTest {
             )
         }
     }
+
     @Test
     fun `M malformed NDK delivery should acknowledge terminal rejection`() {
         var ack = 0
@@ -2457,5 +2548,4 @@ internal class DatadogLateCrashReporterTest {
         val ids = captured.allValues.filterIsInstance<ErrorEvent>().map { it.error.id }
         assertThat(ids[0]).isNotEqualTo(ids[1]).isEqualTo(ids[2])
     }
-
 }

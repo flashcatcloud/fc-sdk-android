@@ -247,7 +247,11 @@ internal class WithheldEventWriter(
                 return writeOversizedError(writer, sessionId, batchEvent, eventType)
             }
             holdDetail(
-                viewIdOf(element), batchEvent, eventType, evictionTierOf(element), element is ErrorEvent,
+                viewIdOf(element),
+                batchEvent,
+                eventType,
+                evictionTierOf(element),
+                element is ErrorEvent,
                 if (element is ActionEvent) actionNameOf(batchEvent) else null
             )
             releaseIfEarned(writer, sessionId, isCrash)
@@ -295,7 +299,11 @@ internal class WithheldEventWriter(
                 return
             }
             holdDetail(
-                viewId, batchEvent, EventType.DEFAULT, webEvictionTierOf(type, event, isError), isError,
+                viewId,
+                batchEvent,
+                EventType.DEFAULT,
+                webEvictionTierOf(type, event, isError),
+                isError,
                 if (type == "action") event.stringAt("action", "target", "name") else null
             )
             releaseIfEarned(writer, sessionId, isCrash = false)

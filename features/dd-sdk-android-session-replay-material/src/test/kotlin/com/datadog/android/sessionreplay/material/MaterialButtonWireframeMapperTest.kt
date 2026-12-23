@@ -26,9 +26,9 @@ import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
 import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.shape.CornerSize
+import com.google.android.material.shape.CutCornerTreatment
 import com.google.android.material.shape.EdgeTreatment
 import com.google.android.material.shape.RoundedCornerTreatment
-import com.google.android.material.shape.CutCornerTreatment
 import com.google.android.material.shape.ShapeAppearanceModel
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration

@@ -8,22 +8,22 @@ package com.datadog.android.rum
 
 import android.app.Activity
 import android.content.Intent
-import java.lang.ref.WeakReference
-import java.util.concurrent.TimeUnit
-import kotlin.time.Duration.Companion.seconds
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.event.EventMapper
 import com.datadog.android.lint.InternalApi
 import com.datadog.android.rum.RumConfiguration.Builder
 import com.datadog.android.rum.internal.RumFeature
-import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
 import com.datadog.android.rum.internal.domain.Time
+import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
 import com.datadog.android.rum.internal.monitor.AdvancedRumMonitor
 import com.datadog.android.rum.internal.startup.RumStartupScenario
 import com.datadog.android.rum.internal.startup.RumTTIDInfo
 import com.datadog.android.rum.tracking.ActionTrackingStrategy
 import com.datadog.android.telemetry.model.TelemetryConfigurationEvent
+import java.lang.ref.WeakReference
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * This class exposes internal methods that are used by other Datadog modules and cross platform

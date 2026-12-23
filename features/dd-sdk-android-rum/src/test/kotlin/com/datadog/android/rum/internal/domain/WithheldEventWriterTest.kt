@@ -27,10 +27,10 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -1537,16 +1537,21 @@ internal class WithheldEventWriterTest {
         testedWriter.write(batchWriter, view("v1"), EventType.DEFAULT)
         repeat(count) { index ->
             val json = webEvent("action-$index", "action", "v1").apply {
-                add("action", JsonObject().apply {
-                    add("target", JsonObject().apply { addProperty("name", "message") })
-                })
+                add(
+                    "action",
+                    JsonObject().apply {
+                        add("target", JsonObject().apply { addProperty("name", "message") })
+                    }
+                )
             }
             testedWriter.writeWebEvent(batchWriter, json)
         }
         testedWriter.write(batchWriter, error("error", "v1"), EventType.DEFAULT)
         scheduled.single().second(batchWriter)
         assertThat(written.map(::tagOf)).containsExactly(
-            "v1", "error", *(0 until count).map { "action-$it" }.toTypedArray()
+            "v1",
+            "error",
+            *(0 until count).map { "action-$it" }.toTypedArray()
         )
     }
 
@@ -1559,13 +1564,20 @@ internal class WithheldEventWriterTest {
             if (index == 75) testedWriter.write(batchWriter, view("v2"), EventType.DEFAULT)
             val viewId = if (index < 75) "v1" else "v2"
             val json = webEvent("message-$index", "action", viewId).apply {
-                add("action", JsonObject().apply {
-                    add("target", JsonObject().apply { addProperty("name", "message") })
-                })
+                add(
+                    "action",
+                    JsonObject().apply {
+                        add("target", JsonObject().apply { addProperty("name", "message") })
+                    }
+                )
             }
             if (index % 2 == 0) {
                 // The serialized name, after mapping, is the shared key.
-                testedWriter.write(batchWriter, action("different-original-name", viewId, json.toString()), EventType.DEFAULT)
+                testedWriter.write(
+                    batchWriter,
+                    action("different-original-name", viewId, json.toString()),
+                    EventType.DEFAULT
+                )
             } else {
                 testedWriter.writeWebEvent(batchWriter, json)
             }
@@ -1573,7 +1585,11 @@ internal class WithheldEventWriterTest {
         testedWriter.write(batchWriter, error("error", "v2"), EventType.DEFAULT)
         scheduled.single().second(batchWriter)
         assertThat(written.map(::tagOf)).containsExactly(
-            "v1", "v2", "error", "click", *(130 until 150).map { "message-$it" }.toTypedArray()
+            "v1",
+            "v2",
+            "error",
+            "click",
+            *(130 until 150).map { "message-$it" }.toTypedArray()
         )
     }
 
@@ -1584,9 +1600,12 @@ internal class WithheldEventWriterTest {
         listOf("message", "Message").forEach { name ->
             repeat(21) { index ->
                 val json = webEvent("$name-$index", "action", "v1").apply {
-                    add("action", JsonObject().apply {
-                        add("target", JsonObject().apply { addProperty("name", name) })
-                    })
+                    add(
+                        "action",
+                        JsonObject().apply {
+                            add("target", JsonObject().apply { addProperty("name", name) })
+                        }
+                    )
                 }
                 testedWriter.writeWebEvent(batchWriter, json)
             }
@@ -1598,9 +1617,12 @@ internal class WithheldEventWriterTest {
         written.clear()
         repeat(30) {
             val json = webEvent("direct-$it", "action", "v1").apply {
-                add("action", JsonObject().apply {
-                    add("target", JsonObject().apply { addProperty("name", "message") })
-                })
+                add(
+                    "action",
+                    JsonObject().apply {
+                        add("target", JsonObject().apply { addProperty("name", "message") })
+                    }
+                )
             }
             testedWriter.write(batchWriter, action("message", "v1", json.toString()), EventType.DEFAULT)
         }

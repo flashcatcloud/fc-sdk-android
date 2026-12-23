@@ -59,5 +59,4 @@ internal class NdkCrashLogTest {
         assertThat(legacy.toJson()).doesNotContain("process_id", "in_foreground")
         assertThat(NdkCrashLog.fromJson(legacy.toJson())).isEqualTo(legacy)
     }
-
 }

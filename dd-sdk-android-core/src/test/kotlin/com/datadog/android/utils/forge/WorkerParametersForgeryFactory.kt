@@ -27,10 +27,10 @@ class WorkerParametersForgeryFactory : ForgeryFactory<WorkerParameters> {
         val sameThreadExecutor = object : Executor {
             override fun execute(command: Runnable) = command.run()
         }
-        
+
         // Use Mockito to avoid direct implementation of internal interfaces
         val mockTaskExecutor = mock<TaskExecutor>()
-        
+
         return WorkerParameters(
             forge.getForgery(),
             Data.EMPTY,

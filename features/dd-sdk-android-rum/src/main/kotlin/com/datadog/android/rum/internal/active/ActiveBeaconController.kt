@@ -83,6 +83,7 @@ internal class ActiveBeaconController(
     private var user = context.userInfo
     private var sentDay = ""
     private val sent = mutableSetOf<String>()
+
     @Volatile private var generation = 0L
     private var nextAllowedAt = 0L
     private var midnightTask: ScheduledFuture<*>? = null
@@ -92,6 +93,7 @@ internal class ActiveBeaconController(
     private var retryTask: ScheduledFuture<*>? = null
     private var retryDeadline = 0L
     private var retryGeneration = 0L
+
     @Volatile private var storageUsable = true
 
     @Volatile private var pendingInMemory: Pending? = null
@@ -414,7 +416,9 @@ internal class ActiveBeaconController(
         val clockOffset = now - SystemClock.elapsedRealtime()
         if (midnightTask != null && midnightDeadline == deadline &&
             kotlin.math.abs(clockOffset - midnightClockOffset) < 1_000
-        ) return
+        ) {
+            return
+        }
         midnightTask?.cancel(false)
         midnightDeadline = deadline
         midnightClockOffset = clockOffset
@@ -575,6 +579,7 @@ internal class ActiveBeaconController(
             val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
             return "dd_active_" + digest.joinToString("") { "%02x".format(it) }
         }
+
         // The app version and build are part of the key, as they are of the backend's: an upgrade
         // during the day is reported for the new version too. A key stored by an earlier SDK lacks
         // them and simply does not match, which costs one request.

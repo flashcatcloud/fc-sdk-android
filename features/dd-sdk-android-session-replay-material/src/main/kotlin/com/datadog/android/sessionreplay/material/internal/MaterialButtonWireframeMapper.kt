@@ -108,12 +108,16 @@ internal open class MaterialButtonWireframeMapper(
     private fun isRoundedRectangle(appearance: ShapeAppearanceModel, bounds: RectF): Boolean {
         val edges = listOf(appearance.topEdge, appearance.bottomEdge, appearance.leftEdge, appearance.rightEdge)
         val corners = listOf(
-            appearance.topLeftCorner, appearance.topRightCorner,
-            appearance.bottomLeftCorner, appearance.bottomRightCorner
+            appearance.topLeftCorner,
+            appearance.topRightCorner,
+            appearance.bottomLeftCorner,
+            appearance.bottomRightCorner
         )
         val sizes = listOf(
-            appearance.topLeftCornerSize, appearance.topRightCornerSize,
-            appearance.bottomLeftCornerSize, appearance.bottomRightCornerSize
+            appearance.topLeftCornerSize,
+            appearance.topRightCornerSize,
+            appearance.bottomLeftCornerSize,
+            appearance.bottomRightCornerSize
         ).map { it.getCornerSize(bounds) }
         return edges.all { it.javaClass == EdgeTreatment::class.java } &&
             corners.all { it is RoundedCornerTreatment } && sizes.all { it == sizes.first() }

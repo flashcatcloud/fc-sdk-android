@@ -75,15 +75,20 @@ internal class StubDataStoreHandlerTest {
     private fun read(key: String, version: Int? = null): DataStoreContent<String>? {
         var completed = false
         var result: DataStoreContent<String>? = null
-        store.value(key, version, object : DataStoreReadCallback<String> {
-            override fun onSuccess(dataStoreContent: DataStoreContent<String>?) {
-                completed = true
-                result = dataStoreContent
-            }
-            override fun onFailure() {
-                error("Unexpected datastore read failure")
-            }
-        }, deserializer)
+        store.value(
+            key,
+            version,
+            object : DataStoreReadCallback<String> {
+                override fun onSuccess(dataStoreContent: DataStoreContent<String>?) {
+                    completed = true
+                    result = dataStoreContent
+                }
+                override fun onFailure() {
+                    error("Unexpected datastore read failure")
+                }
+            },
+            deserializer
+        )
         check(completed) { "Read callback was never invoked" }
         return result
     }

@@ -9,7 +9,7 @@ package com.datadog.android.sessionreplay
 /**
  * Proxy for internal Session Replay functionality.
  */
-@Suppress("UNUSED_PARAMETER")
+@Suppress("UNUSED_PARAMETER", "ClassName", "ClassNaming")
 class _SessionReplayInternalProxy(builder: SessionReplayConfiguration.Builder) {
     /**
      * Sets the internal callback for Session Replay.
