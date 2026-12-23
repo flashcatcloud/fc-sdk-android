@@ -11,7 +11,7 @@ import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import com.datadog.android.api.InternalLogger
-import com.datadog.android.core.internal.persistence.file.readTextSafe
+import com.datadog.android.core.internal.persistence.file.readBytesSafe
 import java.io.File
 
 /** Process and main-thread user + system CPU seconds, independent of the legacy user ticks. */
@@ -24,9 +24,14 @@ internal class CpuUsageReader(
 ) {
     fun read(): CpuUsageSample? {
         if (ticksPerSecond <= 0) return null
-        val process = processStat.readTextSafe(internalLogger = internalLogger)?.let(::cpuTicks) ?: return null
-        val main = mainThreadStat.readTextSafe(internalLogger = internalLogger)?.let(::cpuTicks) ?: return null
+        val process = readTicks(processStat) ?: return null
+        val main = readTicks(mainThreadStat) ?: return null
         return CpuUsageSample(process / ticksPerSecond, main / ticksPerSecond, clock())
+    }
+
+    private fun readTicks(file: File): Double? {
+        val text = file.readBytesSafe(internalLogger)?.toString(Charsets.UTF_8) ?: return null
+        return cpuTicks(text)
     }
 
     internal companion object {
@@ -34,7 +39,7 @@ internal class CpuUsageReader(
         private const val USER_TIME_INDEX = 11
 
         // comm (field 2) may contain spaces and parentheses. Fields after its LAST ')' start at state (3).
-        fun cpuTicks(stat: String): Double? {
+        fun cpuTicks(stat: String, includeSystem: Boolean = true): Double? {
             val end = stat.lastIndexOf(')')
             if (end < 0) return null
             // Stop at stime. Avoid compiling a regex and splitting every field on every sample.
@@ -50,6 +55,7 @@ internal class CpuUsageReader(
                 return stat.substring(first, start).toLongOrNull()?.takeIf { it >= 0 }
             }
             val user = nextTicks() ?: return null
+            if (!includeSystem) return user.toDouble()
             val system = nextTicks() ?: return null
             return user.toDouble() + system
         }

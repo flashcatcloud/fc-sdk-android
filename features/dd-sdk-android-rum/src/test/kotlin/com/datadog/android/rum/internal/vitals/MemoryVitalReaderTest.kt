@@ -103,6 +103,12 @@ internal class MemoryVitalReaderTest {
     }
 
     @Test
+    fun `M read only the complete VmRSS line W readVitalData`() {
+        fakeFile.writeText("Name:\tVmRSS: 900 kB\nVmRSS: 101 kB invalid\nVmRSS:\t32 kB\nThreads: 4\n")
+        assertThat(testedReader.readVitalData()).isEqualTo(32_000.0)
+    }
+
+    @Test
     fun `M return null W readVitalData() {file doesn't exist}`() {
         // When
         val result = testedReader.readVitalData()

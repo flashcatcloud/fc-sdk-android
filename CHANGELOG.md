@@ -3,7 +3,7 @@
 * [FIX] RUM: keep the original view and session when reporting a native crash or fatal ANR after the SDK clock correction changes between launches.
 * [FIX] RUM: reduce missing JVM crashes during cold starts, especially with the screen off. If storage is busy, the uncaught exception handler now waits up to one second for pending writes before handing off.
 * [FIX] RUM: restore Android 6.0 (API 23) compatibility for JVM crash persistence.
-* [IMPROVEMENT] RUM: reduce temporary allocations when collecting CPU usage and avoid Kotlin reflection when naming queued events.
+* [IMPROVEMENT] RUM: reduce overhead when encoding events and reading CPU and memory metrics. Queued event names no longer require Kotlin reflection.
 
 * [FEATURE] RUM: JVM crashes, native crashes and fatal ANRs report whether the app was visible at the crash and whether the session was sampled normally or kept only on error. Foreground crash beacons include the same flags. If you construct or copy `ErrorEvent.ErrorEventSession` directly, recompile against the new model. Java callers should pass the new trailing `sampled` argument (nullable).
 * [CHANGE] RUM: fatal and non-fatal ANRs now report `ANR` as the error type. Update filters and alerts that match `com.datadog.android.rum.internal.anr.ANRException` to include both names when querying across SDK versions.

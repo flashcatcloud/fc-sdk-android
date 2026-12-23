@@ -67,6 +67,16 @@ internal class RumEventSerializerTest {
         testedSerializer = RumEventSerializer(internalLogger = mockInternalLogger)
     }
 
+    @Test
+    fun `M preserve Gson tree escaping W serializing a view`(@Forgery original: ViewEvent) {
+        val text = "<tag>&=\n\t\"\\\u2028中"
+        val event = original.copy(view = original.view.copy(name = text))
+        val result = testedSerializer.serialize(event)
+        val parsed = JsonParser.parseString(result).asJsonObject
+        assertThat(parsed.getAsJsonObject("view").get("name").asString).isEqualTo(text)
+        assertThat(result).isEqualTo(parsed.toString())
+    }
+
     @RepeatedTest(8)
     fun `M serialize RUM event W serialize() with ResourceEvent`(@Forgery event: ResourceEvent) {
         val serialized = testedSerializer.serialize(event)

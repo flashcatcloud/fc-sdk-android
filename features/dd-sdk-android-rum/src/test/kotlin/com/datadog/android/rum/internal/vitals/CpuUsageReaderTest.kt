@@ -36,6 +36,11 @@ internal class CpuUsageReaderTest {
     }
 
     @Test
+    fun `M return only user ticks W sampling the legacy CPU metric`() {
+        assertThat(CpuUsageReader.cpuTicks(stat("17", "45"), includeSystem = false)).isEqualTo(17.0)
+    }
+
+    @Test
     fun `uses actual clock tick frequency and reads the main thread separately`() {
         val process = File(directory, "process").apply { writeText(stat("100", "50")) }
         val main = File(directory, "main").apply { writeText(stat("20", "5")) }

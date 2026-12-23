@@ -7,9 +7,7 @@
 package com.datadog.android.rum.internal.vitals
 
 import com.datadog.android.api.InternalLogger
-import com.datadog.android.core.internal.persistence.file.canReadSafe
-import com.datadog.android.core.internal.persistence.file.existsSafe
-import com.datadog.android.core.internal.persistence.file.readLinesSafe
+import com.datadog.android.core.internal.persistence.file.readBytesSafe
 import java.io.File
 
 /**
@@ -22,22 +20,10 @@ internal class MemoryVitalReader(
 ) : VitalReader {
 
     override fun readVitalData(): Double? {
-        if (!(statusFile.existsSafe(internalLogger) && statusFile.canReadSafe(internalLogger))) {
-            return null
-        }
-
-        val memorySizeKb = statusFile.readLinesSafe(internalLogger = internalLogger)
-            ?.mapNotNull { line ->
-                VM_RSS_REGEX.matchEntire(line)?.groupValues?.getOrNull(1)
-            }
-            ?.firstOrNull()
-            ?.toDoubleOrNull()
-
-        return if (memorySizeKb == null) {
-            null
-        } else {
-            memorySizeKb * BYTES_IN_KB
-        }
+        val status = statusFile.readBytesSafe(internalLogger)?.toString(Charsets.UTF_8) ?: return null
+        // One anchored match instead of allocating a list and a matcher for every line in /proc.
+        val memorySizeKb = VM_RSS_REGEX.find(status)?.groupValues?.get(1)?.toDoubleOrNull() ?: return null
+        return memorySizeKb * BYTES_IN_KB
     }
 
     companion object {
@@ -46,7 +32,7 @@ internal class MemoryVitalReader(
 
         private const val STATUS_PATH = "/proc/self/status"
         internal val STATUS_FILE = File(STATUS_PATH)
-        private const val VM_RSS_PATTERN = "VmRSS:\\s+(\\d+) kB"
+        private const val VM_RSS_PATTERN = "(?m)^VmRSS:\\s+(\\d+) kB$"
         private val VM_RSS_REGEX = Regex(VM_RSS_PATTERN)
     }
 }
