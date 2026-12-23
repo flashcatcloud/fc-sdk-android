@@ -356,6 +356,24 @@ internal class WithheldEventWriterTest {
     }
 
     @Test
+    fun `M retain clock offset locally but release the original view W writeWithViewOffset`() {
+        testedWriter.startWithholding(sessionId, batchWriter)
+        val payload = """{"type":"view"}"""
+        val event = view("v1", payload = payload)
+        testedWriter.writeWithViewOffset(batchWriter, event, EventType.DEFAULT, 30_000L)
+
+        val snapshot = argumentCaptor<ByteArray>()
+        verify(mockSdkCore).writeLastViewEvent(snapshot.capture())
+        val local = JsonParser.parseString(snapshot.firstValue.toString(Charsets.UTF_8)).asJsonObject
+        assertThat(local.get(RumDataWriter.VIEW_OFFSET_KEY).asLong).isEqualTo(30_000L)
+        assertThat(written).isEmpty()
+
+        testedWriter.write(batchWriter, error("e1", "v1"), EventType.DEFAULT)
+        scheduled.single().second(batchWriter)
+        assertThat(written).containsExactly(payload, "e1")
+    }
+
+    @Test
     fun `M write the held view locally W write() {view}`() {
         // Given
         testedWriter.startWithholding(sessionId, batchWriter)

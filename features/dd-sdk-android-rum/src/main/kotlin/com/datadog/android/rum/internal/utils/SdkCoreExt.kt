@@ -14,6 +14,7 @@ import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.NoOpDataWriter
 import com.datadog.android.rum.GlobalRumMonitor
+import com.datadog.android.rum.internal.domain.RumEventWriter
 import com.datadog.android.rum.internal.monitor.AdvancedRumMonitor
 
 internal typealias EventOutcomeAction = (rumMonitor: AdvancedRumMonitor) -> Unit
@@ -46,7 +47,7 @@ internal class WriteOperation(
         return this
     }
 
-    fun submit() {
+    fun submit(viewOffsetMs: Long? = null) {
         writeScope {
             if (rumDataWriter is NoOpDataWriter) {
                 sdkCore.internalLogger.log(
@@ -58,7 +59,11 @@ internal class WriteOperation(
             } else {
                 try {
                     val event = eventSource()
-                    val isSuccess = rumDataWriter.write(it, event, eventType)
+                    val isSuccess = if (viewOffsetMs != null && rumDataWriter is RumEventWriter) {
+                        rumDataWriter.writeWithViewOffset(it, event, eventType, viewOffsetMs)
+                    } else {
+                        rumDataWriter.write(it, event, eventType)
+                    }
                     if (isSuccess) {
                         advancedRumMonitor?.let {
                             onSuccess(it)

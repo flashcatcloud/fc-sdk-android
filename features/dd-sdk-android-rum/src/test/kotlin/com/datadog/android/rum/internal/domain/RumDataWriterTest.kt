@@ -23,6 +23,7 @@ import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
 import com.datadog.tools.unit.forge.aThrowable
+import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -242,6 +243,22 @@ internal class RumDataWriterTest {
 
         // Then
         assertThat(result).isFalse
+    }
+
+    @Test
+    fun `M persist the view clock correction only in the local snapshot W onDataWritten`(
+        @Forgery view: ViewEvent
+    ) {
+        val json = view.toJson().toString()
+        val upload = json.toByteArray()
+        testedWriter.onDataWritten(view, upload, -30_000L)
+
+        val snapshot = argumentCaptor<ByteArray>()
+        verify(rumMonitor.mockSdkCore).writeLastViewEvent(snapshot.capture())
+        val local = JsonParser.parseString(snapshot.firstValue.toString(Charsets.UTF_8)).asJsonObject
+        assertThat(local.remove(RumDataWriter.VIEW_OFFSET_KEY).asLong).isEqualTo(-30_000L)
+        assertThat(local.toString()).isEqualTo(json)
+        assertThat(upload.toString(Charsets.UTF_8)).isEqualTo(json)
     }
 
     // region onDataWritten

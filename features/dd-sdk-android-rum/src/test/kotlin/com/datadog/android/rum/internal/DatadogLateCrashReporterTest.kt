@@ -2282,6 +2282,49 @@ internal class DatadogLateCrashReporterTest {
     }
 
     @Test
+    fun `M keep the view W the next launch synchronizes its clock`(@Forgery viewEvent: ViewEvent) {
+        val start = 1_000_000_000L
+        fakeDatadogContext = fakeDatadogContext.copy(
+            time = fakeDatadogContext.time.copy(serverTimeOffsetMs = 30_000L)
+        )
+        val view = viewEvent.copy(date = start + 500L, view = viewEvent.view.copy(timeSpent = 0L))
+        val snapshot = view.toJson().asJsonObject.apply { addProperty(RumDataWriter.VIEW_OFFSET_KEY, 0L) }
+        whenever(mockRumEventDeserializer.deserialize(snapshot)) doReturn view
+
+        testedHandler.handleNdkCrashEvent(
+            ndkCrash(start + 2_000L, snapshot, timeSinceAppStartMs = 2_000L),
+            mockRumWriter
+        )
+
+        assertThat(drawCount).isZero()
+        argumentCaptor<Any> {
+            verify(mockRumWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            val error = firstValue as ErrorEvent
+            assertThat(error.session.id).isEqualTo(view.session.id)
+            assertThat(error.view.id).isEqualTo(view.view.id)
+        }
+    }
+
+    @Test
+    fun `M reject a stale view W its original offset puts it before the crashed run`(@Forgery viewEvent: ViewEvent) {
+        val start = 1_000_000_000L
+        fakeDatadogContext = fakeDatadogContext.copy(
+            time = fakeDatadogContext.time.copy(serverTimeOffsetMs = 0L)
+        )
+        fakeNewSession = DatadogLateCrashReporter.CrashSession(DRAWN_SESSION_ID, "app", 100f, sampledForError = false)
+        val view = viewEvent.copy(date = start + 500L, view = viewEvent.view.copy(timeSpent = 0L))
+        val snapshot = view.toJson().asJsonObject.apply { addProperty(RumDataWriter.VIEW_OFFSET_KEY, 30_000L) }
+        whenever(mockRumEventDeserializer.deserialize(snapshot)) doReturn view
+
+        testedHandler.handleNdkCrashEvent(
+            ndkCrash(start + 2_000L, snapshot, timeSinceAppStartMs = 2_000L),
+            mockRumWriter
+        )
+
+        assertNewSessionNotOf(view)
+    }
+
+    @Test
     fun `M keep the last view W handleNdkCrashEvent() { device clock far from the server's }`(
         @Forgery viewEvent: ViewEvent
     ) {
@@ -2311,6 +2354,27 @@ internal class DatadogLateCrashReporterTest {
         argumentCaptor<Any> {
             verify(mockRumWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
             assertThat((firstValue as ErrorEvent).session.id).isEqualTo(fakeViewEvent.session.id)
+        }
+    }
+
+    @Test
+    fun `M keep the view W ANR is read after the clock correction changes`(@Forgery original: ViewEvent, forge: Forge) {
+        val start = 1_000_000_000L
+        fakeDatadogContext = fakeDatadogContext.copy(
+            time = fakeDatadogContext.time.copy(serverTimeOffsetMs = 0L)
+        )
+        val view = original.copy(date = start + 30_000L, view = original.view.copy(timeSpent = 0L))
+        val snapshot = view.toJson().asJsonObject.apply { addProperty(RumDataWriter.VIEW_OFFSET_KEY, 30_000L) }
+        whenever(mockRumEventDeserializer.deserialize(snapshot)) doReturn view
+        whenever(mockAndroidTraceParser.parse(any())) doReturn forge.anrCrashThreadDump()
+        val exit = anrExitInfo(start + 2_000L, ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND)
+
+        testedHandler.handleAnrCrash(exit, snapshot, start - 500L, true, mockRumWriter)
+
+        assertThat(drawCount).isZero()
+        argumentCaptor<Any> {
+            verify(mockRumWriter, atLeastOnce()).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            assertThat((firstValue as ErrorEvent).view.id).isEqualTo(view.view.id)
         }
     }
 

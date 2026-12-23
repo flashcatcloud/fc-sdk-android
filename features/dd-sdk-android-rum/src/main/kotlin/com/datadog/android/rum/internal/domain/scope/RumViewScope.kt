@@ -1431,7 +1431,7 @@ internal open class RumViewScope(
             ).apply {
                 sessionEndedMetricDispatcher.onViewTracked(sessionId, this)
             }
-        }.submit()
+        }.submit(viewOffsetMs = serverTimeOffsetInMs)
     }
 
     private fun resolveViewDuration(event: RumRawEvent) {

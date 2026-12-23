@@ -1,5 +1,6 @@
 # Unreleased
 
+* [FIX] RUM: keep the original view and session when reporting a native crash or fatal ANR after the SDK clock correction changes between launches.
 * [FIX] RUM: reduce missing JVM crashes during cold starts, especially with the screen off. If storage is busy, the uncaught exception handler now waits up to one second for pending writes before handing off.
 * [FIX] RUM: restore Android 6.0 (API 23) compatibility for JVM crash persistence.
 * [IMPROVEMENT] RUM: reduce temporary allocations when collecting CPU usage and avoid Kotlin reflection when naming queued events.
