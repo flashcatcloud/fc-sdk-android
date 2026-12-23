@@ -6,7 +6,6 @@
 
 package com.datadog.android.rum.internal
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
@@ -421,8 +420,6 @@ internal class RumFeature(
         oldBatchThreshold = RUM_TTL_24H
     )
 
-    // The internal and RUM artifacts use different Maven groups within the same SDK.
-    @SuppressLint("RestrictedApi")
     override fun onStop() {
         sdkCore.removeEventReceiver(name)
 
@@ -1445,7 +1442,6 @@ internal class RumFeature(
     }
 
     // FLASHCAT FORK - the independent active sender must never abort Rum.enable.
-    @SuppressLint("RestrictedApi")
     internal fun startActiveBeacon() {
         try {
             startActiveBeaconUnsafe()
@@ -1460,7 +1456,6 @@ internal class RumFeature(
         }
     }
 
-    @SuppressLint("RestrictedApi")
     private fun stopActiveBeacon() {
         activeBeaconForegroundListener?.let { ForegroundStateTracker.removeListener(it) }
         activeBeaconForegroundListener = null
@@ -1470,7 +1465,6 @@ internal class RumFeature(
         activeBeaconController = null
     }
 
-    @SuppressLint("RestrictedApi")
     private fun startActiveBeaconUnsafe() {
         val core = sdkCore as? InternalSdkCore ?: return
         val context = core.getDatadogContext() ?: return
