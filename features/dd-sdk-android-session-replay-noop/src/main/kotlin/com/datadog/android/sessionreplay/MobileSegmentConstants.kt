@@ -12,24 +12,34 @@ package com.datadog.android.sessionreplay
 object MobileSegmentConstants {
     /** record type focus. */
     const val RECORD_TYPE_FOCUS: Long = 0
+
     /** record type full snapshot. */
     const val RECORD_TYPE_FULL_SNAPSHOT: Long = 0
+
     /** record type incremental snapshot. */
     const val RECORD_TYPE_INCREMENTAL_SNAPSHOT: Long = 0
+
     /** record type meta. */
     const val RECORD_TYPE_META: Long = 0
+
     /** record type view end. */
     const val RECORD_TYPE_VIEW_END: Long = 0
+
     /** record type visual viewport. */
     const val RECORD_TYPE_VISUAL_VIEWPORT: Long = 0
+
     /** wireframe type image. */
     const val WIREFRAME_TYPE_IMAGE: String = ""
+
     /** wireframe type placeholder. */
     const val WIREFRAME_TYPE_PLACEHOLDER: String = ""
+
     /** wireframe type shape. */
     const val WIREFRAME_TYPE_SHAPE: String = ""
+
     /** wireframe type text. */
     const val WIREFRAME_TYPE_TEXT: String = ""
+
     /** wireframe type webview. */
     const val WIREFRAME_TYPE_WEBVIEW: String = ""
 }

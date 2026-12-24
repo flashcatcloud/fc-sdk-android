@@ -6456,7 +6456,10 @@ internal class RumViewScopeTest {
         testedScope = newRumViewScope(cpuVitalMonitor = monitor, type = RumViewType.FOREGROUND)
         sample = CpuUsageSample(12.0, 1.0, 1.0)
         testedScope.handleEvent(
-            RumRawEvent.StopView(fakeKey, emptyMap()), fakeDatadogContext, mockEventWriteScope, mockWriter
+            RumRawEvent.StopView(fakeKey, emptyMap()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
         )
         argumentCaptor<ViewEvent> {
             verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
@@ -6476,7 +6479,10 @@ internal class RumViewScopeTest {
         val monitor = CpuUsageMonitor({ CpuUsageSample(0.0, 0.0, 0.0) }, 4, true)
         testedScope = newRumViewScope(cpuVitalMonitor = monitor, type = RumViewType.FOREGROUND)
         testedScope.handleEvent(
-            RumRawEvent.StopView(fakeKey, emptyMap()), fakeDatadogContext, mockEventWriteScope, mockWriter
+            RumRawEvent.StopView(fakeKey, emptyMap()),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
         )
         argumentCaptor<ViewEvent> {
             verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))

@@ -1248,14 +1248,19 @@ internal class RumResourceScopeTest {
             timeWithOffset(RESOURCE_DURATION_MS)
         )
         testedScope.handleEvent(
-            RumRawEvent.WaitForResourceTiming(fakeKey), fakeDatadogContext, mockEventWriteScope, mockWriter
+            RumRawEvent.WaitForResourceTiming(fakeKey),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
         )
 
         testedScope.handleEvent(event, fakeDatadogContext, mockEventWriteScope, mockWriter)
         testedScope.handleEvent(event, fakeDatadogContext, mockEventWriteScope, mockWriter)
         testedScope.handleEvent(
             RumRawEvent.AddResourceTiming(fakeKey, ResourceTiming()),
-            fakeDatadogContext, mockEventWriteScope, mockWriter
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
         )
 
         argumentCaptor<ResourceEvent> {
@@ -1271,10 +1276,12 @@ internal class RumResourceScopeTest {
         verifyNoMoreInteractions(mockWriter)
         assertThat(testedScope.isActive()).isFalse()
         verify(rumMonitor.mockInstance as AdvancedRumMonitor).eventSent(
-            fakeParentContext.viewId.orEmpty(), StorageEvent.Resource(testedScope.resourceId, event.eventTime.nanoTime)
+            fakeParentContext.viewId.orEmpty(),
+            StorageEvent.Resource(testedScope.resourceId, event.eventTime.nanoTime)
         )
         verify(rumMonitor.mockInstance as AdvancedRumMonitor).eventSent(
-            fakeParentContext.viewId.orEmpty(), StorageEvent.Error()
+            fakeParentContext.viewId.orEmpty(),
+            StorageEvent.Error()
         )
     }
 
@@ -1282,21 +1289,37 @@ internal class RumResourceScopeTest {
     @ValueSource(booleans = [false, true])
     fun `M preserve known kind W failure while waiting for timing`(withStackTrace: Boolean) {
         testedScope.handleEvent(
-            RumRawEvent.WaitForResourceTiming(fakeKey), fakeDatadogContext, mockEventWriteScope, mockWriter
+            RumRawEvent.WaitForResourceTiming(fakeKey),
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
         )
         testedScope.handleEvent(
             RumRawEvent.StopResource(fakeKey, 200L, 64L, RumResourceKind.FETCH, emptyMap()),
-            fakeDatadogContext, mockEventWriteScope, mockWriter
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
         )
         val failure = if (withStackTrace) {
             RumRawEvent.StopResourceWithStackTrace(
-                fakeKey, null, "connection lost", RumErrorSource.NETWORK,
-                "stacktrace", "NetworkError", emptyMap(), timeWithOffset(RESOURCE_DURATION_MS)
+                fakeKey,
+                null,
+                "connection lost",
+                RumErrorSource.NETWORK,
+                "stacktrace",
+                "NetworkError",
+                emptyMap(),
+                timeWithOffset(RESOURCE_DURATION_MS)
             )
         } else {
             RumRawEvent.StopResourceWithError(
-                fakeKey, null, "connection lost", RumErrorSource.NETWORK,
-                java.io.IOException("connection lost"), emptyMap(), timeWithOffset(RESOURCE_DURATION_MS)
+                fakeKey,
+                null,
+                "connection lost",
+                RumErrorSource.NETWORK,
+                java.io.IOException("connection lost"),
+                emptyMap(),
+                timeWithOffset(RESOURCE_DURATION_MS)
             )
         }
 
@@ -1304,7 +1327,9 @@ internal class RumResourceScopeTest {
         testedScope.handleEvent(failure, fakeDatadogContext, mockEventWriteScope, mockWriter)
         testedScope.handleEvent(
             RumRawEvent.AddResourceTiming(fakeKey, ResourceTiming()),
-            fakeDatadogContext, mockEventWriteScope, mockWriter
+            fakeDatadogContext,
+            mockEventWriteScope,
+            mockWriter
         )
 
         argumentCaptor<ResourceEvent> {
@@ -1323,8 +1348,13 @@ internal class RumResourceScopeTest {
     fun `M omit failure duration W app crossed background during request`() {
         testedScope = scopeWithBackgroundState(startedInBackground = false, transitions = 0)
         val event = RumRawEvent.StopResourceWithError(
-            fakeKey, null, "timeout", RumErrorSource.NETWORK,
-            java.net.SocketTimeoutException(), emptyMap(), timeWithOffset(RESOURCE_DURATION_MS),
+            fakeKey,
+            null,
+            "timeout",
+            RumErrorSource.NETWORK,
+            java.net.SocketTimeoutException(),
+            emptyMap(),
+            timeWithOffset(RESOURCE_DURATION_MS),
             backgroundTransitions = 1
         )
 
@@ -1342,8 +1372,14 @@ internal class RumResourceScopeTest {
     @Test
     fun `M retain HTTP failure status W stop with stacktrace`() {
         val event = RumRawEvent.StopResourceWithStackTrace(
-            fakeKey, 503L, "unavailable", RumErrorSource.NETWORK,
-            "stacktrace", "NetworkError", emptyMap(), timeWithOffset(RESOURCE_DURATION_MS)
+            fakeKey,
+            503L,
+            "unavailable",
+            RumErrorSource.NETWORK,
+            "stacktrace",
+            "NetworkError",
+            emptyMap(),
+            timeWithOffset(RESOURCE_DURATION_MS)
         )
 
         testedScope.handleEvent(event, fakeDatadogContext, mockEventWriteScope, mockWriter)

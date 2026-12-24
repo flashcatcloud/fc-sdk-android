@@ -1197,9 +1197,7 @@ class LoggerTest {
         @StringForgery fakeMessage: String,
         @IntForgery(Log.VERBOSE, 10) fakeLevel: Int
     ) {
-        assumeThat("env").doesNotEndWith(fakeTagKey.lowercase())
-        assumeThat("version").doesNotEndWith(fakeTagKey.lowercase())
-        assumeThat("variant").doesNotEndWith(fakeTagKey.lowercase())
+        assumeThat(fakeTagKey.lowercase()).isNotIn("env", "version", "variant", "service")
 
         // Given
         val testedLogger = Logger.Builder(stubSdkCore).build()
@@ -1220,7 +1218,7 @@ class LoggerTest {
         assertThat(event0.getString("service")).isEqualTo(stubSdkCore.getDatadogContext().service)
         assertThat(event0.getString("message")).isEqualTo(fakeMessage)
         assertThat(event0.getString("status")).isEqualTo(LEVEL_NAMES[fakeLevel])
-        assertThat(event0.getString("ddtags")).doesNotContain("${fakeTagKey.lowercase()}:")
+        assertTagRemoved(event0, fakeTagKey)
     }
 
     @RepeatedTest(16)
@@ -1231,9 +1229,7 @@ class LoggerTest {
         @StringForgery fakeMessage: String,
         @IntForgery(Log.VERBOSE, 10) fakeLevel: Int
     ) {
-        assumeThat("env").doesNotEndWith(fakeTagKey.lowercase())
-        assumeThat("version").doesNotEndWith(fakeTagKey.lowercase())
-        assumeThat("variant").doesNotEndWith(fakeTagKey.lowercase())
+        assumeThat(fakeTagKey.lowercase()).isNotIn("env", "version", "variant", "service")
 
         // Given
         val testedLogger = Logger.Builder(stubSdkCore).build()
@@ -1255,7 +1251,7 @@ class LoggerTest {
         assertThat(event0.getString("service")).isEqualTo(stubSdkCore.getDatadogContext().service)
         assertThat(event0.getString("message")).isEqualTo(fakeMessage)
         assertThat(event0.getString("status")).isEqualTo(LEVEL_NAMES[fakeLevel])
-        assertThat(event0.getString("ddtags")).doesNotContain("${fakeTagKey.lowercase()}:")
+        assertTagRemoved(event0, fakeTagKey)
     }
 
     @RepeatedTest(16)
@@ -1265,9 +1261,7 @@ class LoggerTest {
         @StringForgery fakeMessage: String,
         @IntForgery(Log.VERBOSE, 10) fakeLevel: Int
     ) {
-        assumeThat("env").doesNotEndWith(fakeTagKey.lowercase())
-        assumeThat("version").doesNotEndWith(fakeTagKey.lowercase())
-        assumeThat("variant").doesNotEndWith(fakeTagKey.lowercase())
+        assumeThat(fakeTagKey.lowercase()).isNotIn("env", "version", "variant", "service")
 
         // Given
         val testedLogger = Logger.Builder(stubSdkCore).build()
@@ -1288,7 +1282,7 @@ class LoggerTest {
         assertThat(event0.getString("service")).isEqualTo(stubSdkCore.getDatadogContext().service)
         assertThat(event0.getString("message")).isEqualTo(fakeMessage)
         assertThat(event0.getString("status")).isEqualTo(LEVEL_NAMES[fakeLevel])
-        assertThat(event0.getString("ddtags")).doesNotContain("${fakeTagKey.lowercase()}:")
+        assertTagRemoved(event0, fakeTagKey)
     }
 
     @RepeatedTest(16)
@@ -1299,9 +1293,7 @@ class LoggerTest {
         @StringForgery fakeMessage: String,
         @IntForgery(Log.VERBOSE, 10) fakeLevel: Int
     ) {
-        assumeThat("env").doesNotEndWith(fakeTagKey.lowercase())
-        assumeThat("version").doesNotEndWith(fakeTagKey.lowercase())
-        assumeThat("variant").doesNotEndWith(fakeTagKey.lowercase())
+        assumeThat(fakeTagKey.lowercase()).isNotIn("env", "version", "variant", "service")
 
         // Given
         val testedLogger = Logger.Builder(stubSdkCore).build()
@@ -1323,7 +1315,7 @@ class LoggerTest {
         assertThat(event0.getString("service")).isEqualTo(stubSdkCore.getDatadogContext().service)
         assertThat(event0.getString("message")).isEqualTo(fakeMessage)
         assertThat(event0.getString("status")).isEqualTo(LEVEL_NAMES[fakeLevel])
-        assertThat(event0.getString("ddtags")).doesNotContain("${fakeTagKey.lowercase()}:")
+        assertTagRemoved(event0, fakeTagKey)
     }
 
     // endregion
@@ -1364,6 +1356,12 @@ class LoggerTest {
     }
 
     // endregion
+
+    private fun assertTagRemoved(event: JsonObject, key: String) {
+        // A removed key like "e" can still occur at the end of "service".
+        val tags = requireNotNull(event.getString("ddtags"))
+        assertThat(tags.split(',').map { it.substringBefore(':') }).doesNotContain(key.lowercase())
+    }
 
     companion object {
         val LEVEL_NAMES = listOf(

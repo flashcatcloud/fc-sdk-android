@@ -240,7 +240,10 @@ internal class NdkCrashBeaconTest {
 
     @Test
     fun `M read this crash's stack W crashStackFromLog()`() {
-        val json = """{"signal":11,"timestamp":5000,"time_since_app_start_ms":4000,"signal_name":"SIGSEGV","message":"Segmentation fault","stacktrace":"0  pc 0000abcd  /system/lib64/libc.so\n1  pc 00001234  /data/app/libapp.so (\"sym\")"}"""
+        val json =
+            """{"signal":11,"timestamp":5000,"time_since_app_start_ms":4000,""" +
+                """"signal_name":"SIGSEGV","message":"Segmentation fault","stacktrace":""" +
+                """"0  pc 0000abcd  /system/lib64/libc.so\n1  pc 00001234  /data/app/libapp.so (\"sym\")"}"""
 
         assertThat(NdkCrashBeacon.crashStackFromLog(json, 5_000L)).isEqualTo(
             "0  pc 0000abcd  /system/lib64/libc.so\n1  pc 00001234  /data/app/libapp.so (\"sym\")"
@@ -257,7 +260,9 @@ internal class NdkCrashBeaconTest {
     @Test
     fun `M attach the written stack W send() { crash log matches }`() {
         File(tempDir, NdkCrashBeacon.CRASH_LOG_FILE_NAME).writeText(
-            """{"signal":11,"timestamp":5000,"time_since_app_start_ms":4000,"signal_name":"SIGSEGV","message":"Segmentation fault","stacktrace":"0  pc 0000abcd\n1  pc 00001234"}"""
+            """{"signal":11,"timestamp":5000,"time_since_app_start_ms":4000,""" +
+                """"signal_name":"SIGSEGV","message":"Segmentation fault","stacktrace":""" +
+                """"0  pc 0000abcd\n1  pc 00001234"}"""
         )
 
         testedBeacon.send(NdkCrashBeacon.NativeCrash(11, 5_000L, 4_000L, 900L))

@@ -191,7 +191,7 @@ internal class DatadogLateCrashReporter(
             // A view started after the ANR belongs to a later run: this ANR was handled then, or it
             // belongs to no view known here and is not the last thing that happened to the process.
             // FLASHCAT FORK - on the device clock, like the ANR: the view's date is server time.
-            if (lastSlot is LastSlot.View && anrExitInfo.timestamp <= lastSlot.view.date - serverTimeOffsetMs) {
+            if (lastSlot is LastSlot.View && anrExitInfo.timestamp <= lastSlot.deviceStartMs(serverTimeOffsetMs)) {
                 return@withWriteContext
             }
             // FLASHCAT FORK - first: an ANR already decided is not decided, nor marked, again.
@@ -453,7 +453,8 @@ internal class DatadogLateCrashReporter(
         (json.get(TRACKED_SESSION_KEY) as? JsonObject)?.let { marker ->
             return readTrackedMarker(marker)
         }
-        return (rumEventDeserializer.deserialize(json) as? ViewEvent)?.let { LastSlot.View(it) }
+        val offset = json.longOrNull(RumDataWriter.VIEW_OFFSET_KEY)
+        return (rumEventDeserializer.deserialize(json) as? ViewEvent)?.let { LastSlot.View(it, offset) }
     }
 
     @Suppress("ReturnCount")
@@ -498,9 +499,8 @@ internal class DatadogLateCrashReporter(
         return when (lastSlot) {
             is LastSlot.View -> {
                 val view = lastSlot.view
-                // On the device clock, like the crash: a view's date is corrected by the server
-                // offset, taken as the current one (the view's own is not kept).
-                val viewUpdatedAt = view.date - serverTimeOffsetMs +
+                // Compare both timestamps on the crashed process's device clock.
+                val viewUpdatedAt = lastSlot.deviceStartMs(serverTimeOffsetMs) +
                     TimeUnit.NANOSECONDS.toMillis(view.view.timeSpent)
                 val isOfCrashedRun = runStartedAt == null || viewUpdatedAt >= runStartedAt
                 val isRecent = crashTimestamp - viewUpdatedAt <= VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD
@@ -900,7 +900,10 @@ internal class DatadogLateCrashReporter(
     )
 
     private sealed class LastSlot {
-        class View(val view: ViewEvent) : LastSlot()
+        class View(val view: ViewEvent, private val offsetMs: Long?) : LastSlot() {
+            // Pre-upgrade snapshots do not carry the view's original correction.
+            fun deviceStartMs(fallbackOffsetMs: Long): Long = view.date - (offsetMs ?: fallbackOffsetMs)
+        }
         class Untracked(val date: Long) : LastSlot()
         class Tracked(val date: Long, val session: CrashSession) : LastSlot()
     }

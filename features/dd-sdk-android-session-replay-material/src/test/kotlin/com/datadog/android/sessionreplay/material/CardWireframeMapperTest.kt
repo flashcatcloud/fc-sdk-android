@@ -241,7 +241,10 @@ class CardWireframeMapperTest {
         whenever(mockColorStringFormatter.formatColorAsHexString(123)).thenReturn("#00007bff")
         whenever(mockColorStringFormatter.formatColorAsHexString(456)).thenReturn("#0001c8ff")
         val actual = testedCardWireframeMapper.map(
-            mockMaterialCardView, fakeMappingContext, mockAsyncJobStatusCallback, mockInternalLogger
+            mockMaterialCardView,
+            fakeMappingContext,
+            mockAsyncJobStatusCallback,
+            mockInternalLogger
         ).single() as MobileSegment.Wireframe.ShapeWireframe
         assertThat(actual.shapeStyle?.backgroundColor).isEqualTo("#00007bff")
         assertThat(actual.border?.color).isEqualTo("#0001c8ff")

@@ -7,9 +7,7 @@
 package com.datadog.android.rum.internal.vitals
 
 import com.datadog.android.api.InternalLogger
-import com.datadog.android.core.internal.persistence.file.canReadSafe
-import com.datadog.android.core.internal.persistence.file.existsSafe
-import com.datadog.android.core.internal.persistence.file.readTextSafe
+import com.datadog.android.core.internal.persistence.file.readBytesSafe
 import java.io.File
 
 /**
@@ -21,26 +19,14 @@ internal class CPUVitalReader(
     internal val internalLogger: InternalLogger
 ) : VitalReader {
 
-    @Suppress("ReturnCount")
     override fun readVitalData(): Double? {
-        if (!(statFile.existsSafe(internalLogger) && statFile.canReadSafe(internalLogger))) {
-            return null
-        }
-
-        val stat = statFile.readTextSafe(internalLogger = internalLogger) ?: return null
-        val tokens = stat.split(' ')
-        return if (tokens.size > UTIME_IDX) {
-            tokens[UTIME_IDX].toDoubleOrNull()
-        } else {
-            null
-        }
+        val stat = statFile.readBytesSafe(internalLogger)?.toString(Charsets.UTF_8) ?: return null
+        return CpuUsageReader.cpuTicks(stat, includeSystem = false)
     }
 
     companion object {
 
         private const val STAT_PATH = "/proc/self/stat"
         internal val STAT_FILE = File(STAT_PATH)
-
-        private const val UTIME_IDX = 13
     }
 }

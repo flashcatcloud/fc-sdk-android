@@ -26,6 +26,7 @@ import com.datadog.android.core.internal.persistence.Storage
 import com.datadog.android.utils.config.ApplicationContextTestConfiguration
 import com.datadog.android.utils.config.InternalLoggerTestConfiguration
 import com.datadog.android.utils.forge.Configurator
+import com.datadog.android.utils.forge.WorkerParametersForgeryFactory
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
@@ -53,8 +54,6 @@ import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import org.mockito.stubbing.Answer
-
-import com.datadog.android.utils.forge.WorkerParametersForgeryFactory
 
 @Extensions(
     ExtendWith(MockitoExtension::class),

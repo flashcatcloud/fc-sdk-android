@@ -8,7 +8,6 @@ package com.datadog.android.rum.internal.domain
 
 import androidx.annotation.WorkerThread
 import com.datadog.android.api.InternalLogger
-import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.RawBatchEvent
@@ -82,7 +81,7 @@ internal class WithheldEventWriter(
      * out when the events do, but a stop that comes first must still know to write it.
      */
     private val expectReplayRelease: (sessionId: String) -> Unit
-) : DataWriter<Any> {
+) : RumEventWriter {
 
     /** A release waiting for its jitter. */
     internal fun interface ScheduledRelease {
@@ -184,7 +183,12 @@ internal class WithheldEventWriter(
     // region DataWriter
 
     @WorkerThread
-    override fun write(writer: EventBatchWriter, element: Any, eventType: EventType): Boolean {
+    override fun writeWithViewOffset(
+        writer: EventBatchWriter,
+        element: Any,
+        eventType: EventType,
+        viewOffsetMs: Long?
+    ): Boolean {
         val sessionId = sessionIdOf(element) ?: return delegate.write(writer, element, eventType)
         synchronized(this) {
             if (sessionId == crashReleasedSessionId && element !is ViewEvent) {
@@ -228,7 +232,7 @@ internal class WithheldEventWriter(
                 } else {
                     element
                 }
-                return delegate.write(writer, claimed, eventType)
+                return delegate.writeWithViewOffset(writer, claimed, eventType, viewOffsetMs)
             }
             val batchEvent = delegate.serialize(element) ?: return false
             if (element is ViewEvent) {
@@ -236,7 +240,7 @@ internal class WithheldEventWriter(
                 // Written locally like any view the batch takes, and only locally: a native crash
                 // is reported at the next launch from this file, and is exactly the error such a
                 // session is kept for.
-                delegate.onDataWritten(element, batchEvent.data)
+                delegate.onDataWritten(element, batchEvent.data, viewOffsetMs)
                 return true
             }
             val isCrash = element is ErrorEvent && element.error.isCrash == true
@@ -247,7 +251,11 @@ internal class WithheldEventWriter(
                 return writeOversizedError(writer, sessionId, batchEvent, eventType)
             }
             holdDetail(
-                viewIdOf(element), batchEvent, eventType, evictionTierOf(element), element is ErrorEvent,
+                viewIdOf(element),
+                batchEvent,
+                eventType,
+                evictionTierOf(element),
+                element is ErrorEvent,
                 if (element is ActionEvent) actionNameOf(batchEvent) else null
             )
             releaseIfEarned(writer, sessionId, isCrash)
@@ -295,7 +303,11 @@ internal class WithheldEventWriter(
                 return
             }
             holdDetail(
-                viewId, batchEvent, EventType.DEFAULT, webEvictionTierOf(type, event, isError), isError,
+                viewId,
+                batchEvent,
+                EventType.DEFAULT,
+                webEvictionTierOf(type, event, isError),
+                isError,
                 if (type == "action") event.stringAt("action", "target", "name") else null
             )
             releaseIfEarned(writer, sessionId, isCrash = false)

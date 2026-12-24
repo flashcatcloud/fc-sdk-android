@@ -311,7 +311,11 @@ internal class ActiveBeaconControllerTest {
             Unit
         }
         whenever(call.execute()).doAnswer {
-            val loginConsent = if (invalidation == "pendingAtLogin") TrackingConsent.PENDING else TrackingConsent.GRANTED
+            val loginConsent = if (invalidation == "pendingAtLogin") {
+                TrackingConsent.PENDING
+            } else {
+                TrackingConsent.GRANTED
+            }
             controller.onUserInfo(UserInfo(anonymousId, "B"), loginConsent)
             controller.onForeground(false)
             when (invalidation) {
@@ -523,7 +527,10 @@ internal class ActiveBeaconControllerTest {
         val restarted = newController()
         restarted.onUserInfo(user, TrackingConsent.GRANTED)
         val queued = ArrayDeque<Runnable>()
-        whenever(executor.execute(any())).doAnswer { queued.add(it.getArgument(0)); Unit }
+        whenever(executor.execute(any())).doAnswer {
+            queued.add(it.getArgument(0))
+            Unit
+        }
 
         restarted.onForeground(true)
         restarted.onForeground(false)
@@ -762,7 +769,10 @@ internal class ActiveBeaconControllerTest {
         controller.onForeground(false)
         controller.onUserInfo(UserInfo(anonymousId, "current"), TrackingConsent.GRANTED)
         val queued = ArrayDeque<Runnable>()
-        whenever(executor.execute(any())).doAnswer { queued.add(it.getArgument(0)); Unit }
+        whenever(executor.execute(any())).doAnswer {
+            queued.add(it.getArgument(0))
+            Unit
+        }
         whenever(prefs.getString(eq("day"), any())).doAnswer {
             // All old payload fields have already been read, but no Call exists to cancel yet.
             if (revoke) {
@@ -887,7 +897,10 @@ internal class ActiveBeaconControllerTest {
     fun `invalidated rate limit response cannot delay a trigger queued before clear reset`() {
         val retries = ControlledRetries()
         val queued = ArrayDeque<Runnable>()
-        whenever(executor.execute(any())).doAnswer { queued.add(it.getArgument(0)); Unit }
+        whenever(executor.execute(any())).doAnswer {
+            queued.add(it.getArgument(0))
+            Unit
+        }
         var calls = 0
         whenever(call.execute()).doAnswer {
             if (calls++ == 0) {
@@ -1121,7 +1134,10 @@ internal class ActiveBeaconControllerTest {
             whenever(executor.schedule(any<Runnable>(), any(), any())).doAnswer {
                 val task = RetryTask(it.getArgument(0), now + it.getArgument<Long>(1))
                 val future = mock<ScheduledFuture<Any>>()
-                whenever(future.cancel(any())).doAnswer { task.cancelled = true; true }
+                whenever(future.cancel(any())).doAnswer {
+                    task.cancelled = true
+                    true
+                }
                 if (it.getArgument<Long>(1) <= 60_000) tasks.add(task)
                 future
             }

@@ -23,6 +23,7 @@ import com.datadog.android.telemetry.model.TelemetryConfigurationEvent
 import com.datadog.android.telemetry.model.TelemetryDebugEvent
 import com.datadog.android.telemetry.model.TelemetryErrorEvent
 import com.datadog.android.telemetry.model.TelemetryUsageEvent
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 
 @Suppress("TooManyFunctions")
@@ -111,7 +112,7 @@ internal class RumEventSerializer(
             view = sanitizedView
         )
 
-        return extractKnownAttributes(sanitizedModel.toJson().asJsonObject).toString()
+        return encode(sanitizedModel.toJson().asJsonObject)
     }
 
     private fun serializeErrorEvent(model: ErrorEvent): String {
@@ -135,7 +136,7 @@ internal class RumEventSerializer(
             account = sanitizedAccount,
             context = sanitizedContext
         )
-        return extractKnownAttributes(sanitizedModel.toJson().asJsonObject).toString()
+        return encode(sanitizedModel.toJson().asJsonObject)
     }
 
     private fun serializeResourceEvent(model: ResourceEvent): String {
@@ -159,7 +160,7 @@ internal class RumEventSerializer(
             account = sanitizedAccount,
             context = sanitizedContext
         )
-        return extractKnownAttributes(sanitizedModel.toJson().asJsonObject).toString()
+        return encode(sanitizedModel.toJson().asJsonObject)
     }
 
     private fun serializeActionEvent(model: ActionEvent): String {
@@ -183,7 +184,7 @@ internal class RumEventSerializer(
             account = sanitizedAccount,
             context = sanitizedContext
         )
-        return extractKnownAttributes(sanitizedModel.toJson().asJsonObject).toString()
+        return encode(sanitizedModel.toJson().asJsonObject)
     }
 
     private fun serializeLongTaskEvent(model: LongTaskEvent): String {
@@ -207,7 +208,7 @@ internal class RumEventSerializer(
             account = sanitizedAccount,
             context = sanitizedContext
         )
-        return extractKnownAttributes(sanitizedModel.toJson().asJsonObject).toString()
+        return encode(sanitizedModel.toJson().asJsonObject)
     }
 
     private fun serializeVitalOperationStepEvent(model: VitalOperationStepEvent): String {
@@ -231,7 +232,7 @@ internal class RumEventSerializer(
             account = sanitizedAccount,
             context = sanitizedContext
         )
-        return extractKnownAttributes(sanitizedModel.toJson().asJsonObject).toString()
+        return encode(sanitizedModel.toJson().asJsonObject)
     }
 
     private fun serializeVitalAppLaunchEvent(model: VitalAppLaunchEvent): String {
@@ -255,7 +256,7 @@ internal class RumEventSerializer(
             account = sanitizedAccount,
             context = sanitizedContext
         )
-        return extractKnownAttributes(sanitizedModel.toJson().asJsonObject).toString()
+        return encode(sanitizedModel.toJson().asJsonObject)
     }
 
     private fun validateContextAttributes(attributes: Map<String, Any?>): MutableMap<String, Any?> {
@@ -286,21 +287,33 @@ internal class RumEventSerializer(
         )
     }
 
+    // JsonElement.toString() uses a synchronized StringWriter for each field. Give Gson an
+    // event-local, pre-sized builder instead. Preserve the tree writer's nulls and HTML characters.
+    private fun encode(json: JsonObject): String {
+        val buffer = StringBuilder(INITIAL_JSON_CAPACITY)
+        treeEncoder.toJson(extractKnownAttributes(json), buffer)
+        return buffer.toString()
+    }
+
     private fun extractKnownAttributes(jsonObject: JsonObject): JsonObject {
         if (jsonObject.has(GLOBAL_ATTRIBUTE_PREFIX)) {
             val contextObject = jsonObject.getAsJsonObject(GLOBAL_ATTRIBUTE_PREFIX)
-            contextObject
-                .entrySet()
-                .filter { it.key in knownAttributes }
-                .forEach {
-                    contextObject.remove(it.key)
-                    jsonObject.add(it.key, it.value)
+            val entries = contextObject.entrySet().iterator()
+            while (entries.hasNext()) {
+                val entry = entries.next()
+                if (entry.key in knownAttributes) {
+                    jsonObject.add(entry.key, entry.value)
+                    entries.remove()
                 }
+            }
         }
         return jsonObject
     }
 
     companion object {
+        private const val INITIAL_JSON_CAPACITY = 1536
+        private val treeEncoder = GsonBuilder().serializeNulls().disableHtmlEscaping().create()
+
         internal val knownAttributes = setOf(
             RumAttributes.ACTION_GESTURE_DIRECTION,
             RumAttributes.ACTION_GESTURE_FROM_STATE,

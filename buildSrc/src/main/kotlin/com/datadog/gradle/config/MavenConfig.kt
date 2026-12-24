@@ -15,7 +15,6 @@ import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.component.AdhocComponentWithVariants
 import org.gradle.api.publish.PublishingExtension
-import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.publish.tasks.GenerateModuleMetadata
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.findByType
@@ -103,6 +102,10 @@ private fun Project.basePublishingConfig(
     platformConfig: MavenPublishBaseExtension.() -> Unit
 ) {
     val projectName = name
+
+    // Android lint resolves @RestrictTo(LIBRARY_GROUP) from the Gradle project group.
+    // Nested SDK modules must use the same group locally as in their published POMs.
+    group = MavenConfig.GROUP_ID
 
     // Apply Vanniktech plugin
     pluginManager.apply("com.vanniktech.maven.publish.base")

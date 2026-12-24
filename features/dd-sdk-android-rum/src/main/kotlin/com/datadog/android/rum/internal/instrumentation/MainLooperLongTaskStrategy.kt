@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class MainLooperLongTaskStrategy(internal val thresholdMs: Long) : Printer, TrackingStrategy {
 
     private val thresholdNS = TimeUnit.MILLISECONDS.toNanos(thresholdMs)
+
     @Volatile
     private var startUptimeNs: Long = NO_START
     private var target: String = ""

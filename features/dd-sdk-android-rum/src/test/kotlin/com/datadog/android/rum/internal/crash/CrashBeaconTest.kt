@@ -196,7 +196,11 @@ internal class CrashBeaconTest {
         fakeDatadogContext = fakeDatadogContext.copy(appBuildId = "build-a")
 
         testedBeacon.send(
-            { fakeDatadogContext }, "SIGSEGV", "native crash", 1_000_000L, 4_000L,
+            { fakeDatadogContext },
+            "SIGSEGV",
+            "native crash",
+            1_000_000L,
+            4_000L,
             stack = "0  pc 0000abcd  /data/app/libapp.so",
             sourceType = "ndk"
         )
@@ -212,8 +216,12 @@ internal class CrashBeaconTest {
         for (buildId in listOf("build-java", null)) {
             val body = JSONObject(
                 testedBeacon.payload(
-                    fakeDatadogContext.copy(appBuildId = buildId), fakeRumContext,
-                    "java.lang.IllegalStateException", "boom", 1_000_000L, 4_000L
+                    fakeDatadogContext.copy(appBuildId = buildId),
+                    fakeRumContext,
+                    "java.lang.IllegalStateException",
+                    "boom",
+                    1_000_000L,
+                    4_000L
                 )
             )
             assertThat(body.getString("source_type")).isEqualTo("android")
@@ -332,8 +340,13 @@ internal class CrashBeaconTest {
             assertThat(CrashBeacon.clipStack(stack, budget).length).isLessThanOrEqualTo(budget)
         }
         val raw = testedBeacon.payload(
-            fakeDatadogContext.copy(appBuildId = "build-utf8"), fakeRumContext,
-            "java.lang.RuntimeException", "中文错误", 1_000_000L, 4_000L, stack
+            fakeDatadogContext.copy(appBuildId = "build-utf8"),
+            fakeRumContext,
+            "java.lang.RuntimeException",
+            "中文错误",
+            1_000_000L,
+            4_000L,
+            stack
         )
 
         assertThat(raw.toByteArray(Charsets.UTF_8).size).isLessThanOrEqualTo(CrashBeacon.MAX_BEACON_BYTES)
@@ -420,7 +433,11 @@ internal class CrashBeaconTest {
     @Test
     fun `M skip a persisted background crash W app returned to foreground before sending`() {
         val result = testedBeacon.send(
-            { fakeDatadogContext }, "IllegalStateException", "boom", 9999L, 500L,
+            { fakeDatadogContext },
+            "IllegalStateException",
+            "boom",
+            9999L,
+            500L,
             persistedForeground = false
         )
 

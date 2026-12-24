@@ -16,6 +16,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -32,7 +33,7 @@ internal class JvmCrashPersistence(private val directory: () -> File?) {
     // Read once on the upload worker. With no previous results, default-off uploads do not parse
     // every event or perform per-event disk reads. finish() adds new results in this process.
     private val resultIds by lazy {
-        ConcurrentHashMap.newKeySet<String>().apply {
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>()).apply {
             directory()?.listFiles()?.filter { UUID_PATTERN.matches(it.name) }?.forEach { add(it.name) }
         }
     }

@@ -865,12 +865,13 @@ internal class DatadogRumMonitor(
                         // we are already on the context thread, which is single and shared between the features, but we
                         // need still to delegate processing to the RUM-specific thread since it supports
                         // backpressure handling
+                        val eventName = event.javaClass.simpleName
                         val future = executorService.submitSafe(
                             "Rum event handling",
                             sdkCore.internalLogger,
-                            NamedCallable<RumContext>("${event::class.simpleName}") {
+                            NamedCallable<RumContext>(eventName) {
                                 synchronized(rootScope) {
-                                    handleEventWithMethodCallPerf(event, datadogContext, writeScope)
+                                    handleEventWithMethodCallPerf(event, eventName, datadogContext, writeScope)
                                     notifyDebugListenerWithState()
                                 }
                                 handler.postDelayed(keepAliveRunnable, KEEP_ALIVE_MS)
@@ -892,12 +893,13 @@ internal class DatadogRumMonitor(
     @WorkerThread
     private fun handleEventWithMethodCallPerf(
         event: RumRawEvent,
+        eventName: String,
         datadogContext: DatadogContext,
         writeScope: EventWriteScope
     ) {
         sdkCore.internalLogger.measureMethodCallPerf(
             javaClass,
-            "RUM event - ${event::class.simpleName ?: "Unknown"}",
+            "RUM event - $eventName",
             MethodCallSamplingRate.RARE.rate
         ) {
             rootScope.handleEvent(event, datadogContext, writeScope, writer)

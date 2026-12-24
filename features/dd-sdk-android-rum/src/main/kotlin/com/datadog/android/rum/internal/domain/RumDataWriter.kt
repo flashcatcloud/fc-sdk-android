@@ -17,22 +17,40 @@ import com.datadog.android.core.persistence.serializeToByteArray
 import com.datadog.android.rum.internal.domain.event.RumEventMeta
 import com.datadog.android.rum.model.ViewEvent
 
+// The clock correction belongs to the view. It can change even before the storage worker runs.
+internal interface RumEventWriter : DataWriter<Any> {
+    override fun write(writer: EventBatchWriter, element: Any, eventType: EventType): Boolean =
+        writeWithViewOffset(writer, element, eventType, null)
+
+    fun writeWithViewOffset(
+        writer: EventBatchWriter,
+        element: Any,
+        eventType: EventType,
+        viewOffsetMs: Long?
+    ): Boolean
+}
+
 internal class RumDataWriter(
     internal val eventSerializer: Serializer<Any>,
     private val eventMetaSerializer: Serializer<RumEventMeta>,
     private val sdkCore: InternalSdkCore,
     private val onCrashWritten: (RawBatchEvent) -> Unit = {},
     private val lateCrashSerializer: Serializer<Any> = eventSerializer
-) : DataWriter<Any> {
+) : RumEventWriter {
 
     // region DataWriter
 
     @WorkerThread
-    override fun write(writer: EventBatchWriter, element: Any, eventType: EventType): Boolean {
+    override fun writeWithViewOffset(
+        writer: EventBatchWriter,
+        element: Any,
+        eventType: EventType,
+        viewOffsetMs: Long?
+    ): Boolean {
         val batchEvent = serialize(element) ?: return false
         val result = writeSerialized(writer, batchEvent, eventType)
         if (result) {
-            onDataWritten(element, batchEvent.data)
+            onDataWritten(element, batchEvent.data, viewOffsetMs)
         }
         return result
     }
@@ -108,15 +126,24 @@ internal class RumDataWriter(
     }
 
     @WorkerThread
-    internal fun onDataWritten(data: Any, rawData: ByteArray) {
-        when (data) {
-            is ViewEvent -> sdkCore.writeLastViewEvent(rawData)
+    internal fun onDataWritten(data: Any, rawData: ByteArray, viewOffsetMs: Long? = null) {
+        if (data !is ViewEvent) return
+        // Only the local snapshot needs the offset. Keep the mapped upload and held bytes intact.
+        // The serializer produces a non-empty JSON object. Avoid a second parse/serialize per update.
+        val snapshot = if (viewOffsetMs != null && rawData.size > 2 && rawData.first() == '{'.code.toByte()) {
+            val prefix = "{\"$VIEW_OFFSET_KEY\":$viewOffsetMs,".toByteArray()
+            val bytes = prefix.copyOf(prefix.size + rawData.size - 1)
+            rawData.copyInto(bytes, destinationOffset = prefix.size, startIndex = 1)
+        } else {
+            rawData
         }
+        sdkCore.writeLastViewEvent(snapshot)
     }
 
     // endregion
 
     companion object {
+        internal const val VIEW_OFFSET_KEY = "_dd_last_view_offset_ms"
         val EMPTY_BYTE_ARRAY = ByteArray(0)
     }
 }

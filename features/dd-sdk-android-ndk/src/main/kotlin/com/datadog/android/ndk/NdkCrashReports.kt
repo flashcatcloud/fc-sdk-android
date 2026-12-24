@@ -13,6 +13,9 @@ import com.datadog.android.ndk.internal.NdkCrashReportsFeature
 
 /**
  * An entry point to Datadog NDK Crash Reports feature.
+ *
+ * When using Bugly, call [enable] after Bugly initialization so its native signal handlers
+ * do not replace the handlers installed here. RUM itself can be started earlier.
  */
 object NdkCrashReports {
 

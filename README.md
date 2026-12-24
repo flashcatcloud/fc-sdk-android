@@ -12,6 +12,13 @@ See the dedicated [Flashcat Android Log Collection documentation][1] to learn ho
 
 See the dedicated [Flashcat Android RUM Collection documentation][2] to learn how to send RUM data from your Android or Android TV application to Flashcat.
 
+### Native crash reporting alongside Bugly
+
+Initialize Bugly before calling `NdkCrashReports.enable()`. If RUM must start first, initialize
+Datadog and RUM, then Bugly, and enable NDK crash reporting last. A native reporter installed later
+can replace the signal handler. This can lose the original crash or record a secondary signal with
+an unrelated stack. Verify that both reporters capture the fault on the devices you support.
+
 ### OkHttp version
 
 The SDK does not bring its own OkHttp: it uses the version your application depends on, both to upload data and in `dd-sdk-android-okhttp`. Any version from 4.9.0 works, but use OkHttp 4.12.1 or newer (4.x), or 5.5.1 or newer (5.x): these versions block 8 compromised eMudhra intermediate certificates. Devices with Google Play Services already received this block from Google; the OkHttp update protects devices without them (for example AOSP-based devices and devices sold in mainland China).

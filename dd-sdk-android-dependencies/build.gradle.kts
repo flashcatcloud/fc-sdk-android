@@ -27,10 +27,10 @@ tasks.named<Jar>("jar") {
 tasks.shadowJar {
     // Make shadowJar the primary artifact by removing the 'all' classifier
     archiveClassifier.set("")
-    
+
     relocate("org.jctools", "cloud.flashcat.shaded.jctools")
     relocate("com.google.re2j", "cloud.flashcat.shaded.re2j")
-    
+
     // Use runtimeClasspath which is resolvable
     configurations = listOf(project.configurations.runtimeClasspath.get())
 }
