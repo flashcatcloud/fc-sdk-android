@@ -24,7 +24,6 @@ import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -154,15 +153,13 @@ open class AndroidMDrawableToColorMapperTest {
 
     @Test
     fun `M map GradientDrawable to fill paint's color W mapDrawableToColor()`(
-        @IntForgery drawableColor: Int
+        @IntForgery(min = 1, max = 256) baseAlpha: Int,
+        @IntForgery(min = 0, max = 0x1000000) baseColor: Int
     ) {
         // Given
-        val baseColor = drawableColor and 0xFFFFFF
-        val baseAlpha = (drawableColor.toLong() and 0xFF000000) shr 24
-        assumeTrue(baseAlpha != 0L)
         val mockFillPaint = mock<Paint>().apply {
             whenever(this.color) doReturn baseColor
-            whenever(this.alpha) doReturn baseAlpha.toInt()
+            whenever(this.alpha) doReturn baseAlpha
         }
         val gradientDrawable = GradientDrawable().apply {
             fillPaintField?.set(this, mockFillPaint)
@@ -172,7 +169,7 @@ open class AndroidMDrawableToColorMapperTest {
         val result = testedMapper.mapDrawableToColor(gradientDrawable, mockInternalLogger)
 
         // Then
-        assertThat(result).isEqualTo(drawableColor)
+        assertThat(result).isEqualTo((baseAlpha shl 24) or baseColor)
     }
 
     @Test

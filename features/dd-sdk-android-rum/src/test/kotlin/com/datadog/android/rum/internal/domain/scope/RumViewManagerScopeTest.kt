@@ -48,7 +48,6 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -1075,37 +1074,21 @@ internal class RumViewManagerScopeTest {
     }
 
     @Test
-    fun `M return last known active view scope W activeView() { multiple active view scopes }`(
-        forge: Forge
-    ) {
+    fun `M return last known active view scope W activeView() { multiple active view scopes }`() {
         // Given
-        val viewScopes = forge.aList {
-            mock<RumViewScope>().apply {
-                whenever(isActive()) doReturn aBool()
-            }
-        }
-        assumeTrue(viewScopes.count { it.isActive() } > 1)
-        testedScope.childrenScopes.addAll(viewScopes)
+        val lastActive = addMultipleActiveViews()
 
         // When
         val result = testedScope.activeView
 
         // Then
-        assertThat(result).isSameAs(viewScopes.last { it.isActive() })
+        assertThat(result).isSameAs(lastActive)
     }
 
     @Test
-    fun `M log error W activeView() { multiple active view scopes }`(
-        forge: Forge
-    ) {
+    fun `M log error W activeView() { multiple active view scopes }`() {
         // Given
-        val viewScopes = forge.aList {
-            mock<RumViewScope>().apply {
-                whenever(isActive()) doReturn aBool()
-            }
-        }
-        assumeTrue(viewScopes.count { it.isActive() } > 1)
-        testedScope.childrenScopes.addAll(viewScopes)
+        addMultipleActiveViews()
 
         // When
         testedScope.activeView
@@ -1146,6 +1129,14 @@ internal class RumViewManagerScopeTest {
     }
 
     // endregion
+
+    private fun addMultipleActiveViews(): RumViewScope {
+        val first = mock<RumViewScope> { on { isActive() } doReturn true }
+        val lastActive = mock<RumViewScope> { on { isActive() } doReturn true }
+        val inactive = mock<RumViewScope> { on { isActive() } doReturn false }
+        testedScope.childrenScopes.addAll(listOf(first, lastActive, inactive))
+        return lastActive
+    }
 
     private fun resolveExpectedTimestamp(timestamp: Long): Long {
         return timestamp + fakeTime.serverTimeOffsetMs

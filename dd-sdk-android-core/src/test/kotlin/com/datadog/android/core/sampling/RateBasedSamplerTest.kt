@@ -82,7 +82,7 @@ internal class RateBasedSamplerTest {
         var invocationCounter = 0
         testedSampler = RateBasedSampler {
             invocationCounter++
-            if (invocationCounter.mod(dataSize) <= dataSize / 2) {
+            if (invocationCounter.mod(dataSize) < dataSize / 2) {
                 fakeSampleRateA
             } else {
                 fakeSampleRateB
