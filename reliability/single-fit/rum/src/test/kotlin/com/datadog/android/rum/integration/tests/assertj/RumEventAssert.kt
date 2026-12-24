@@ -141,8 +141,8 @@ class RumEventAssert(actual: JsonObject) :
         return this
     }
 
-    fun hasNetworkSettledTime(time: Long, offset: Offset<Long>): RumEventAssert {
-        hasField("view.network_settled_time", time, offset = offset)
+    fun hasNetworkSettledTime(time: Long): RumEventAssert {
+        hasField("view.network_settled_time", time)
         return this
     }
 
@@ -151,8 +151,8 @@ class RumEventAssert(actual: JsonObject) :
         return this
     }
 
-    fun hasInteractionToNextViewTime(time: Long, offset: Offset<Long>): RumEventAssert {
-        hasField("view.interaction_to_next_view_time", time, offset = offset)
+    fun hasInteractionToNextViewTime(time: Long): RumEventAssert {
+        hasField("view.interaction_to_next_view_time", time)
         return this
     }
 

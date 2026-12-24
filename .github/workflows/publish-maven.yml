@@ -85,7 +85,19 @@ jobs:
       # invocation as `testReleaseUnitTest` races with Kover and fails with
       # "kover-agent.args (No such file or directory)" as clean wipes build/tmp.
       - name: Build and test SDK library modules
+        id: library_tests
         run: ./gradlew bundleReleaseAar testReleaseUnitTest --stacktrace
+
+      - name: Save Release test reports on failure
+        if: failure() && steps.library_tests.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-test-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            **/build/test-results/testReleaseUnitTest/TEST-*.xml
+            **/build/reports/tests/testReleaseUnitTest/**
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Stop Gradle Daemon
         run: ./gradlew --stop
