@@ -19,12 +19,10 @@ internal class NodeFlattener(private val wireframeUtils: WireframeUtils = Wirefr
         stack.push(root)
         while (stack.isNotEmpty()) {
             val node = stack.pop()
-            node.wireframes.toList()
-                .map { wireframe ->
-                    val clip = wireframeUtils.resolveWireframeClip(wireframe, node.parents)
-                    wireframe.copy(clip = clip)
-                }
-                .forEach { list.add(it) }
+            for (wireframe in node.wireframes) {
+                val clip = wireframeUtils.resolveWireframeClip(wireframe, node.parents)
+                list.add(wireframe.copy(clip = clip))
+            }
 
             for (i in node.children.count() - 1 downTo 0) {
                 stack.push(node.children[i])
