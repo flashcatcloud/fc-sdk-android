@@ -30,15 +30,13 @@ import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
 import fr.xgouchet.elmyr.Forge
-import fr.xgouchet.elmyr.annotation.Forgery
-import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
-import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
-import org.assertj.core.data.Offset
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.RepeatedTest
+import org.junit.jupiter.api.RepetitionInfo
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
@@ -46,6 +44,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.quality.Strictness
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 @Extensions(
@@ -59,51 +58,44 @@ class ViewLoadingTimeMetricsTests {
 
     private lateinit var stubSdkCore: StubSDKCore
 
-    @StringForgery
-    private lateinit var fakeApplicationId: String
-
-    @StringForgery
-    private lateinit var viewKey: String
-
-    @StringForgery
-    private lateinit var viewName: String
-
-    @StringForgery
-    private lateinit var previousViewKey: String
-
-    @StringForgery
-    private lateinit var previousViewName: String
-
-    @StringForgery
-    private lateinit var resourceKey: String
-
-    @StringForgery(regex = "https://[a-z]+/[a-z]+\\.com")
-    private lateinit var resourceUrl: String
-
-    @StringForgery
-    private lateinit var lastInteractionName: String
-
-    @IntForgery(200, 599)
-    private var resourceStatus: Int = 0
-
-    @LongForgery(0)
-    var resourceSize: Long = 0L
-
-    @Forgery
+    private lateinit var clock: RumEventClock
+    private val fakeApplicationId = "test-application"
+    private val viewKey = "current-view"
+    private val viewName = "Current"
+    private val previousViewKey = "previous-view"
+    private val previousViewName = "Previous"
+    private val resourceKey = "request"
+    private val resourceUrl = "https://example.com/data"
+    private val lastInteractionName = "last-interaction"
+    private var resourceStatus = 0
+    private var resourceSize = 0L
     private lateinit var rumResourceMethod: RumResourceMethod
-
-    @Forgery
     private lateinit var rumResourceKind: RumResourceKind
 
     @BeforeEach
     fun `set up`(forge: Forge) {
         stubSdkCore = StubSDKCore(forge)
+        resourceStatus = forge.anInt(min = 200, max = 600)
+        resourceSize = forge.aLong(min = 0)
+        rumResourceMethod = forge.aValueFrom(RumResourceMethod::class.java)
+        rumResourceKind = forge.aValueFrom(RumResourceKind::class.java)
+        clock = RumEventClock()
+    }
+
+    @AfterEach
+    fun tearDown() {
+        if (::clock.isInitialized) clock.close()
+        if (::stubSdkCore.isInitialized) {
+            stubSdkCore.getFeature(Feature.RUM_FEATURE_NAME)?.unwrap<Feature>()?.onStop()
+        }
     }
 
     // region Time to network settle
 
     @RepeatedTest(10)
-    fun `M provide the TTNS metric for each view W initial resource was stopped and sent`() {
+    fun `M provide the TTNS metric for each view W initial resource was stopped and sent`(
+        repetition: RepetitionInfo
+    ) {
         // Given
         val fakeRumConfiguration = configurationBuilder()
             .build()
@@ -111,14 +103,10 @@ class ViewLoadingTimeMetricsTests {
         val monitor = GlobalRumMonitor.get(stubSdkCore)
 
         // When
-        val startViewTime = System.nanoTime()
-        monitor.startView(viewKey, viewName)
-        monitor.startResource(resourceKey, rumResourceMethod, resourceUrl)
-        Thread.sleep(100)
-        val stopResourceTime = System.nanoTime()
+        val appExpectedTtnsTime = startInitialResource(monitor, repetition)
         monitor.stopResource(resourceKey, resourceStatus, resourceSize, rumResourceKind)
+        clock.advanceBy(15)
         monitor.stopView(viewKey)
-        val appExpectedTtnsTime = (stopResourceTime - startViewTime)
 
         // Then
         val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
@@ -157,7 +145,7 @@ class ViewLoadingTimeMetricsTests {
                 hasType("view")
                 hasViewUrl(viewKey)
                 hasViewName(viewName)
-                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasNetworkSettledTime(appExpectedTtnsTime)
                 hasResourceCount(1)
             }
             .hasRumEvent(index = 3) {
@@ -168,14 +156,15 @@ class ViewLoadingTimeMetricsTests {
                 hasSource("android")
                 hasType("view")
                 hasViewUrl(viewKey)
-                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasNetworkSettledTime(appExpectedTtnsTime)
                 hasViewName(viewName)
             }
     }
 
     @RepeatedTest(10)
     fun `M provide consistent TTNS metric for each view event W view updated multiple times`(
-        forge: Forge
+        forge: Forge,
+        repetition: RepetitionInfo
     ) {
         // Given
         val fakeRumConfiguration = configurationBuilder()
@@ -184,17 +173,13 @@ class ViewLoadingTimeMetricsTests {
         val monitor = GlobalRumMonitor.get(stubSdkCore)
 
         // When
-        val startViewTime = System.nanoTime()
-        monitor.startView(viewKey, viewName)
-        monitor.startResource(resourceKey, rumResourceMethod, resourceUrl)
-        Thread.sleep(100)
-        val stopResourceTime = System.nanoTime()
+        val appExpectedTtnsTime = startInitialResource(monitor, repetition)
         monitor.stopResource(resourceKey, resourceStatus, resourceSize, rumResourceKind)
         monitor.addTiming(forge.anAlphabeticalString())
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.addTiming(forge.anAlphabeticalString())
+        clock.advanceBy(15)
         monitor.stopView(viewKey)
-        val appExpectedTtnsTime = (stopResourceTime - startViewTime)
 
         // Then
         val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
@@ -233,7 +218,7 @@ class ViewLoadingTimeMetricsTests {
                 hasType("view")
                 hasViewUrl(viewKey)
                 hasViewName(viewName)
-                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasNetworkSettledTime(appExpectedTtnsTime)
                 hasResourceCount(1)
             }
             .hasRumEvent(index = 3) {
@@ -245,7 +230,7 @@ class ViewLoadingTimeMetricsTests {
                 hasType("view")
                 hasViewUrl(viewKey)
                 hasViewName(viewName)
-                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasNetworkSettledTime(appExpectedTtnsTime)
                 hasResourceCount(1)
             }
             .hasRumEvent(index = 4) {
@@ -257,7 +242,7 @@ class ViewLoadingTimeMetricsTests {
                 hasType("view")
                 hasViewUrl(viewKey)
                 hasViewName(viewName)
-                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasNetworkSettledTime(appExpectedTtnsTime)
                 hasResourceCount(1)
             }
             .hasRumEvent(index = 5) {
@@ -268,16 +253,15 @@ class ViewLoadingTimeMetricsTests {
                 hasSource("android")
                 hasType("view")
                 hasViewUrl(viewKey)
-                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasNetworkSettledTime(appExpectedTtnsTime)
                 hasViewName(viewName)
             }
     }
 
     @RepeatedTest(10)
     fun `M provide the TTNS metric for each view event W initial resource stopped with error`(
-        @StringForgery errorMessage: String,
-        @Forgery errorSource: RumErrorSource,
-        @Forgery throwable: Throwable
+        forge: Forge,
+        repetition: RepetitionInfo
     ) {
         // Given
         val fakeRumConfiguration = configurationBuilder()
@@ -286,14 +270,12 @@ class ViewLoadingTimeMetricsTests {
         val monitor = GlobalRumMonitor.get(stubSdkCore)
 
         // When
-        val startViewTime = System.nanoTime()
-        monitor.startView(viewKey, viewName)
-        monitor.startResource(resourceKey, rumResourceMethod, resourceUrl)
-        Thread.sleep(100)
-        val stopResourceTime = System.nanoTime()
-        monitor.stopResourceWithError(resourceKey, resourceStatus, errorMessage, errorSource, throwable)
+        val appExpectedTtnsTime = startInitialResource(monitor, repetition)
+        val errorMessage = forge.anAlphabeticalString()
+        val errorSource = forge.aValueFrom(RumErrorSource::class.java)
+        monitor.stopResourceWithError(resourceKey, resourceStatus, errorMessage, errorSource, IOException(errorMessage))
+        clock.advanceBy(15)
         monitor.stopView(viewKey)
-        val appExpectedTtnsTime = (stopResourceTime - startViewTime)
 
         // Then
         val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
@@ -352,7 +334,7 @@ class ViewLoadingTimeMetricsTests {
                 hasViewUrl(viewKey)
                 hasViewName(viewName)
                 hasErrorCount(1)
-                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasNetworkSettledTime(appExpectedTtnsTime)
                 hasResourceCount(1)
             }
             .hasRumEvent(index = 5) {
@@ -364,16 +346,15 @@ class ViewLoadingTimeMetricsTests {
                 hasType("view")
                 hasViewUrl(viewKey)
                 hasErrorCount(1)
-                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasNetworkSettledTime(appExpectedTtnsTime)
                 hasViewName(viewName)
             }
     }
 
     @RepeatedTest(10)
     fun `M provide the TTNS metric for each view event W resource stopped with error, error dropped by mapper`(
-        @StringForgery errorMessage: String,
-        @Forgery errorSource: RumErrorSource,
-        @Forgery throwable: Throwable
+        forge: Forge,
+        repetition: RepetitionInfo
     ) {
         // Given
         val fakeRumConfiguration = configurationBuilder()
@@ -383,14 +364,12 @@ class ViewLoadingTimeMetricsTests {
         val monitor = GlobalRumMonitor.get(stubSdkCore)
 
         // When
-        val startViewTime = System.nanoTime()
-        monitor.startView(viewKey, viewName)
-        monitor.startResource(resourceKey, rumResourceMethod, resourceUrl)
-        Thread.sleep(100)
-        val stopResourceTime = System.nanoTime()
-        monitor.stopResourceWithError(resourceKey, resourceStatus, errorMessage, errorSource, throwable)
+        val appExpectedTtnsTime = startInitialResource(monitor, repetition)
+        val errorMessage = forge.anAlphabeticalString()
+        val errorSource = forge.aValueFrom(RumErrorSource::class.java)
+        monitor.stopResourceWithError(resourceKey, resourceStatus, errorMessage, errorSource, IOException(errorMessage))
+        clock.advanceBy(15)
         monitor.stopView(viewKey)
-        val appExpectedTtnsTime = stopResourceTime - startViewTime
 
         // Then
         val eventsWritten = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
@@ -426,7 +405,7 @@ class ViewLoadingTimeMetricsTests {
                 hasViewUrl(viewKey)
                 hasErrorCount(0)
                 hasResourceCount(1)
-                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasNetworkSettledTime(appExpectedTtnsTime)
                 hasViewName(viewName)
             }
             .hasRumEvent(index = 3) {
@@ -439,7 +418,7 @@ class ViewLoadingTimeMetricsTests {
                 hasViewUrl(viewKey)
                 hasErrorCount(0)
                 hasResourceCount(1)
-                hasNetworkSettledTime(appExpectedTtnsTime, TTNS_METRIC_OFFSET_IN_NANOSECONDS)
+                hasNetworkSettledTime(appExpectedTtnsTime)
                 hasViewName(viewName)
             }
     }
@@ -455,8 +434,9 @@ class ViewLoadingTimeMetricsTests {
 
         // When
         monitor.startView(viewKey, viewName)
+        clock.advanceBy(25)
         monitor.startResource(resourceKey, rumResourceMethod, resourceUrl)
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.stopResource(resourceKey, resourceStatus, resourceSize, rumResourceKind)
         monitor.stopView(viewKey)
 
@@ -501,10 +481,10 @@ class ViewLoadingTimeMetricsTests {
 
         // When
         monitor.startView(viewKey, viewName)
-        // wait for more than the default threshold in the default identifier (100ms)
-        Thread.sleep(100 + 10)
+        // Advance past the default threshold in the default identifier (100ms)
+        clock.advanceBy(110)
         monitor.startResource(resourceKey, rumResourceMethod, resourceUrl)
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.stopResource(resourceKey, resourceStatus, resourceSize, rumResourceKind)
         monitor.stopView(viewKey)
 
@@ -574,10 +554,10 @@ class ViewLoadingTimeMetricsTests {
 
         // When
         monitor.startView(viewKey, viewName)
-        // wait for more than the custom threshold
-        Thread.sleep(resourceIdentifierThresholdMs + 10)
+        // Advance past the custom threshold
+        clock.advanceBy(resourceIdentifierThresholdMs + 10)
         monitor.startResource(resourceKey, rumResourceMethod, resourceUrl)
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.stopResource(resourceKey, resourceStatus, resourceSize, rumResourceKind)
         monitor.stopView(viewKey)
 
@@ -649,8 +629,9 @@ class ViewLoadingTimeMetricsTests {
 
         // When
         monitor.startView(viewKey, viewName)
+        clock.advanceBy(25)
         monitor.startResource(resourceKey, rumResourceMethod, resourceUrl)
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.stopResource(resourceKey, resourceStatus, resourceSize, rumResourceKind)
         monitor.stopView(viewKey)
 
@@ -783,7 +764,7 @@ class ViewLoadingTimeMetricsTests {
                 hasType("view")
                 hasViewUrl(viewKey)
                 hasViewName(viewName)
-                hasInteractionToNextViewTime(appExpectedItnvTime, ITNV_METRIC_OFFSET_IN_NANOSECONDS)
+                hasInteractionToNextViewTime(appExpectedItnvTime)
             }
             .hasRumEvent(index = 5) {
                 // View stopped
@@ -793,7 +774,7 @@ class ViewLoadingTimeMetricsTests {
                 hasSource("android")
                 hasType("view")
                 hasViewUrl(viewKey)
-                hasInteractionToNextViewTime(appExpectedItnvTime, ITNV_METRIC_OFFSET_IN_NANOSECONDS)
+                hasInteractionToNextViewTime(appExpectedItnvTime)
                 hasViewName(viewName)
             }
     }
@@ -1030,7 +1011,7 @@ class ViewLoadingTimeMetricsTests {
                 hasType("view")
                 hasViewUrl(viewKey)
                 hasViewName(viewName)
-                hasInteractionToNextViewTime(appExpectedItnvTime, ITNV_METRIC_OFFSET_IN_NANOSECONDS)
+                hasInteractionToNextViewTime(appExpectedItnvTime)
             }
             .hasRumEvent(index = 5) {
                 // View stopped
@@ -1040,7 +1021,7 @@ class ViewLoadingTimeMetricsTests {
                 hasSource("android")
                 hasType("view")
                 hasViewUrl(viewKey)
-                hasInteractionToNextViewTime(appExpectedItnvTime, ITNV_METRIC_OFFSET_IN_NANOSECONDS)
+                hasInteractionToNextViewTime(appExpectedItnvTime)
                 hasViewName(viewName)
             }
     }
@@ -1210,7 +1191,7 @@ class ViewLoadingTimeMetricsTests {
                 hasType("view")
                 hasViewUrl(viewKey)
                 hasViewName(viewName)
-                hasInteractionToNextViewTime(appExpectedItnvTime, ITNV_METRIC_OFFSET_IN_NANOSECONDS)
+                hasInteractionToNextViewTime(appExpectedItnvTime)
             }
             .hasRumEvent(index = 5) {
                 // View stopped
@@ -1220,7 +1201,7 @@ class ViewLoadingTimeMetricsTests {
                 hasSource("android")
                 hasType("view")
                 hasViewUrl(viewKey)
-                hasInteractionToNextViewTime(appExpectedItnvTime, ITNV_METRIC_OFFSET_IN_NANOSECONDS)
+                hasInteractionToNextViewTime(appExpectedItnvTime)
                 hasViewName(viewName)
             }
     }
@@ -1240,13 +1221,13 @@ class ViewLoadingTimeMetricsTests {
         // When
         monitor.startView(previousViewKey, previousViewName)
         monitor.startAction(validActionType, lastInteractionName)
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.stopAction(validActionType, lastInteractionName)
         monitor.stopView(previousViewKey)
         // Wait for more than the default threshold in the default identifier (3000ms)
-        Thread.sleep(3000 + 10)
+        clock.advanceBy(3010)
         monitor.startView(viewKey, viewName)
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.stopView(viewKey)
 
         // Then
@@ -1339,13 +1320,13 @@ class ViewLoadingTimeMetricsTests {
         // When
         monitor.startView(previousViewKey, previousViewName)
         monitor.startAction(validActionType, lastInteractionName)
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.stopAction(validActionType, lastInteractionName)
         monitor.stopView(previousViewKey)
         // Wait for more than the custom threshold
-        Thread.sleep(customThreshold + 10)
+        clock.advanceBy(customThreshold + 10)
         monitor.startView(viewKey, viewName)
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.stopView(viewKey)
 
         // Then
@@ -1426,6 +1407,17 @@ class ViewLoadingTimeMetricsTests {
 
     // region internals
 
+    private fun startInitialResource(monitor: RumMonitor, repetition: RepetitionInfo): Long {
+        // Exercise starts from 0 to 99 ms, just inside the default 100 ms threshold.
+        val startDelayMs = (repetition.currentRepetition - 1) * 11L
+        val requestDurationMs = 100L
+        monitor.startView(viewKey, viewName)
+        clock.advanceBy(startDelayMs)
+        monitor.startResource(resourceKey, rumResourceMethod, resourceUrl)
+        clock.advanceBy(requestDurationMs)
+        return TimeUnit.MILLISECONDS.toNanos(startDelayMs + requestDurationMs)
+    }
+
     private fun Forge.aValidLastInteractionActionType(): RumActionType {
         return aValueFrom(RumActionType::class.java, exclude = listOf(RumActionType.CUSTOM, RumActionType.SCROLL))
     }
@@ -1433,25 +1425,25 @@ class ViewLoadingTimeMetricsTests {
     private fun runSuccessfulItnvTestScenario(monitor: RumMonitor, rumActionType: RumActionType): Long {
         monitor.startView(previousViewKey, previousViewName)
         monitor.startAction(rumActionType, lastInteractionName)
-        Thread.sleep(100)
-        val stopActionTime = System.nanoTime()
+        clock.advanceBy(100)
         monitor.stopAction(rumActionType, lastInteractionName)
         monitor.stopView(previousViewKey)
-        val startViewTime = System.nanoTime()
+        clock.advanceBy(25)
         monitor.startView(viewKey, viewName)
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.stopView(viewKey)
-        return (startViewTime - stopActionTime)
+        return TimeUnit.MILLISECONDS.toNanos(25)
     }
 
     private fun runUnsuccessfulItnvTestScenario(monitor: RumMonitor, rumActionType: RumActionType) {
         monitor.startView(previousViewKey, previousViewName)
         monitor.startAction(rumActionType, lastInteractionName)
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.stopAction(rumActionType, lastInteractionName)
         monitor.stopView(previousViewKey)
+        clock.advanceBy(25)
         monitor.startView(viewKey, viewName)
-        Thread.sleep(100)
+        clock.advanceBy(100)
         monitor.stopView(viewKey)
     }
 
@@ -1462,9 +1454,6 @@ class ViewLoadingTimeMetricsTests {
 
     companion object {
         private val mainLooper = MainLooperTestConfiguration()
-
-        private val TTNS_METRIC_OFFSET_IN_NANOSECONDS = Offset.offset(TimeUnit.MILLISECONDS.toNanos(10))
-        private val ITNV_METRIC_OFFSET_IN_NANOSECONDS = Offset.offset(TimeUnit.MILLISECONDS.toNanos(10))
 
         @TestConfigurationsProvider
         @JvmStatic

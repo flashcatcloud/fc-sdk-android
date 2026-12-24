@@ -72,3 +72,11 @@ androidLibraryConfig()
 kotlinConfig(jvmBytecodeTarget = JvmTarget.JVM_11)
 junitConfig()
 dependencyUpdateConfig()
+
+// The RUM integration suite runs the real pipeline in a forked test JVM.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "1536m"
+    testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
