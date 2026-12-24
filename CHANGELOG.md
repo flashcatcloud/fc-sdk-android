@@ -1,4 +1,4 @@
-# Unreleased
+# 0.7.8 / 2026-12-24
 
 * [FIX] RUM: keep the original view and session when reporting a native crash or fatal ANR after the SDK clock correction changes between launches.
 * [FIX] RUM: reduce missing JVM crashes during cold starts, especially with the screen off. If storage is busy, the uncaught exception handler now waits up to one second for pending writes before handing off.
