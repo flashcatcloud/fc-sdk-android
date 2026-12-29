@@ -174,14 +174,15 @@ void handle_signal(int signum, siginfo_t *info, void *user_context) {
             // library: handle_signal, generate_backtrace and capture_backtrace.
             // If you are changing this code make sure to start from the new frame
             // index when generating the backtrace.
-            generate_backtrace(backtrace_scratch, stack_frames_start_index, max_stack_size);
+            char *images = backtrace_scratch + max_stack_size;
+            generate_backtrace(backtrace_scratch, stack_frames_start_index, max_stack_size, images);
 
 
             write_crash_report(signal,
                                foreground,
                                handled_signals[i].signal_name,
                                handled_signals[i].signal_error_message,
-                               backtrace_scratch);
+                               backtrace_scratch, images);
 
             break;
         }
@@ -226,7 +227,7 @@ bool configure_signal_stack() {
     }
 
     // Create a scratch area for grabbing the backtrace
-    backtrace_scratch = malloc(max_stack_size * sizeof(char));
+    backtrace_scratch = malloc(max_stack_size + max_binary_images_size);
     if (backtrace_scratch == NULL) {
         return false;
     }

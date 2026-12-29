@@ -151,7 +151,11 @@ internal class DatadogLateCrashReporter(
             ).let { errorEvent ->
                 errorEvent.copy(
                     date = crashDate ?: errorEvent.date,
-                    error = errorEvent.error.copy(id = crashId, beacon = beacon)
+                    error = errorEvent.error.copy(
+                        id = crashId,
+                        beacon = beacon,
+                        binaryImages = readBinaryImages(event["binaryImages"] as? JsonArray)
+                    )
                 )
             }
             writeScope {
@@ -776,6 +780,25 @@ internal class DatadogLateCrashReporter(
         return androidTraceParser.parse(traceInputStream)
     }
 
+    // The crashed app may have been upgraded before recovery. A malformed
+    // optional image must not drop the crash or replace it with a current image.
+    private fun readBinaryImages(images: JsonArray?): List<ErrorEvent.BinaryImage>? {
+        return images?.mapNotNull { element ->
+            val image = element as? JsonObject ?: return@mapNotNull null
+            val id = image.stringOrNull("uuid")?.takeIf { ELF_BUILD_ID.matches(it) } ?: return@mapNotNull null
+            val name = image.stringOrNull("name")?.takeIf { it.endsWith(".so") } ?: return@mapNotNull null
+            val system = (image.get("is_system") as? JsonPrimitive)?.takeIf { it.isBoolean }
+                ?: return@mapNotNull null
+            ErrorEvent.BinaryImage(
+                uuid = id,
+                name = name,
+                isSystem = system.asBoolean,
+                loadAddress = image.stringOrNull("load_address")?.takeIf { LOAD_ADDRESS.matches(it) },
+                arch = image.stringOrNull("arch")
+            )
+        }?.takeIf { it.isNotEmpty() }
+    }
+
     private fun updateViewEvent(lastViewEvent: ViewEvent): ViewEvent {
         val currentCrash = lastViewEvent.view.crash
         val newCrash = currentCrash?.copy(count = currentCrash.count + 1) ?: ViewEvent.Crash(1)
@@ -837,6 +860,9 @@ internal class DatadogLateCrashReporter(
     // endregion
 
     companion object {
+        private val ELF_BUILD_ID = Regex("(?:[0-9a-f]{2}){16,64}")
+        private val LOAD_ADDRESS = Regex("0x[0-9a-f]{1,16}")
+
         internal const val INFO_RUM_FEATURE_NOT_REGISTERED =
             "RUM feature is not registered, won't report NDK crash info as RUM error."
         internal const val NDK_CRASH_EVENT_MISSING_MANDATORY_FIELDS =

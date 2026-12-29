@@ -262,12 +262,13 @@ internal class NdkCrashBeaconTest {
         File(tempDir, NdkCrashBeacon.CRASH_LOG_FILE_NAME).writeText(
             """{"signal":11,"timestamp":5000,"time_since_app_start_ms":4000,""" +
                 """"signal_name":"SIGSEGV","message":"Segmentation fault","stacktrace":""" +
-                """"0  pc 0000abcd\n1  pc 00001234"}"""
+                """"0  pc 0000abcd\n1  pc 00001234","binary_images":[{"name":"libapp.so"}]}"""
         )
 
         testedBeacon.send(NdkCrashBeacon.NativeCrash(11, 5_000L, 4_000L, 900L))
 
         val event = sentToRum.single { it["type"] == NdkCrashBeacon.SEND_EVENT_TYPE }
+        assertThat(event["binaryImages"]).isEqualTo("""[{"name":"libapp.so"}]""")
         assertThat(event["stack"]).isEqualTo("0  pc 0000abcd\n1  pc 00001234")
     }
 

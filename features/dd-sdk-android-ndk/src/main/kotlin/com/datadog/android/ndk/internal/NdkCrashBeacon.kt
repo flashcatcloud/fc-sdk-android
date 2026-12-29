@@ -189,6 +189,7 @@ internal class NdkCrashBeacon(
         check(!previous.exists() || previous.delete()) { "Unable to discard the previous crash beacon" }
         val signalName = signalName(crash.signal)
         val record = ResultRecord(crash.timestampMs)
+        val report = readCrashReport(crash.timestampMs)
         sendToRum(
             mapOf(
                 "type" to SEND_EVENT_TYPE,
@@ -196,7 +197,8 @@ internal class NdkCrashBeacon(
                 "message" to CRASH_MESSAGE.format(signalName),
                 // The stack just written into crash_log. Empty when it is missing or belongs to
                 // another crash; RUM still sends the beacon.
-                "stack" to readCrashStack(crash.timestampMs),
+                "stack" to report.stack,
+                "binaryImages" to report.images,
                 "crashTimeMs" to crash.timestampMs,
                 "timeSinceAppStartMs" to crash.timeSinceAppStartMs,
                 "waitTimeoutMs" to crash.remainingWaitMs,
@@ -211,19 +213,26 @@ internal class NdkCrashBeacon(
         )
     }
 
+    private data class CrashReport(val stack: String = "", val images: String? = null)
+
     /**
-     * The stack of the report written for this crash. The signal handler only wakes us after that
+     * The stack and optional ELF images of the report written for this crash. The signal handler only wakes us after that
      * write succeeds, and the timestamp in the file is the one [NativeCrash.timestampMs] carries.
      * A file from a crash this process survived must not be attached to the next one.
      */
     @Suppress("TooGenericExceptionCaught")
-    private fun readCrashStack(timestampMs: Long): String {
+    private fun readCrashReport(timestampMs: Long): CrashReport {
         return try {
             val file = File(directory, CRASH_LOG_FILE_NAME)
-            if (!file.isFile || file.length() <= 0L || file.length() > MAX_CRASH_LOG_BYTES) return ""
-            crashStackFromLog(file.readText(), timestampMs)
+            if (!file.isFile || file.length() <= 0L || file.length() > MAX_CRASH_LOG_BYTES) return CrashReport()
+            val json = file.readText()
+            val stack = crashStackFromLog(json, timestampMs)
+            if (stack.isEmpty()) return CrashReport()
+            // The native writer appends the array as the final field. Keep it opaque here.
+            val images = json.substringAfterLast(",\"binary_images\":", "").removeSuffix("}")
+            CrashReport(stack, images.takeIf { it.startsWith('[') && it.endsWith(']') })
         } catch (_: Throwable) {
-            ""
+            CrashReport()
         }
     }
 
@@ -361,7 +370,7 @@ internal class NdkCrashBeacon(
             return json.substring(start, i).toLongOrNull()
         }
 
-        /** The signal handler writes `"stacktrace":"..."` with no space, as the last field. */
+        /** The signal handler writes `"stacktrace":"..."` with no space. */
         private fun jsonStringField(json: String, name: String): String? {
             val key = "\"$name\":\""
             val at = json.indexOf(key)

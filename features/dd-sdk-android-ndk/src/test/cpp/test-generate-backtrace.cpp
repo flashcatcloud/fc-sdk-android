@@ -10,7 +10,7 @@
 
 TEST test_generate_backtrace(void) {
     char backtrace[max_stack_size];
-    const bool was_successful = generate_backtrace(backtrace, 0, max_stack_size);
+    const bool was_successful = generate_backtrace(backtrace, 0, max_stack_size, nullptr);
     std::list<std::string> backtrace_lines = testutils::split_backtrace_into_lines(
             backtrace);
     unsigned int lines_count = backtrace_lines.size();
@@ -29,7 +29,7 @@ TEST test_generate_backtrace_starts_from_the_given_frame_index(void) {
     char backtrace[max_stack_size];
     const bool was_successful = generate_backtrace(backtrace,
                                                    fake_start_frame_index,
-                                                   fake_max_stack_size);
+                                                   fake_max_stack_size, nullptr);
     std::list<std::string> backtrace_lines = testutils::split_backtrace_into_lines(
             backtrace);
     unsigned int lines_count = backtrace_lines.size();
@@ -41,7 +41,7 @@ TEST test_generate_backtrace_starts_from_the_given_frame_index(void) {
 TEST test_generate_backtrace_will_return_false_if_size_is_exceeded(void) {
     const size_t backtrace_size = 1;
     char backtrace[backtrace_size];
-    const bool was_successful = generate_backtrace(backtrace, 0, backtrace_size);
+    const bool was_successful = generate_backtrace(backtrace, 0, backtrace_size, nullptr);
             ASSERT_FALSE(was_successful);
             PASS();
 }
@@ -49,7 +49,7 @@ TEST test_generate_backtrace_will_return_false_if_size_is_exceeded(void) {
 TEST test_generate_backtrace_will_return_truncated_string_if_size_is_exceeded(void) {
     const size_t backtrace_size = 3;
     char backtrace[backtrace_size];
-    const bool was_successful = generate_backtrace(backtrace, 0, backtrace_size);
+    const bool was_successful = generate_backtrace(backtrace, 0, backtrace_size, nullptr);
             ASSERT_FALSE(was_successful);
             ASSERT(backtrace[0] != '\0');
             ASSERT(backtrace[1] != '\0');

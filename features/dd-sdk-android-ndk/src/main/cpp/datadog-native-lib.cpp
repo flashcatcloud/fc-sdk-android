@@ -56,8 +56,10 @@ bool is_app_in_foreground(void) {
 }
 
 std::string serialize_crash_report(int signum, uint64_t timestamp, bool foreground,
-                                   const char* signal_name, const char* error_message, const char* error_stacktrace) {
-    static const char* json_formatter = R"({"signal":%s,"timestamp":%s,"time_since_app_start_ms":%s,"process_id":%s,"in_foreground":%s,"signal_name":"%s","message":"%s","stacktrace":"%s"})";
+                                   const char* signal_name, const char* error_message,
+                                   const char* error_stacktrace, const char* binary_images) {
+    static const char* json_formatter = R"({"signal":%s,"timestamp":%s,"time_since_app_start_ms":%s,"process_id":%s,"in_foreground":%s,"signal_name":"%s","message":"%s","stacktrace":"%s"%s%s})";
+    const bool has_images = binary_images && binary_images[0];
     const uint64_t time_since_app_start = timestamp - global_app_start_time_millis;
     std::string serialized_log = stringutils::format(json_formatter,
                                                      std::to_string(signum).c_str(),
@@ -67,7 +69,9 @@ std::string serialize_crash_report(int signum, uint64_t timestamp, bool foregrou
                                                      foreground ? "true" : "false",
                                                      signal_name,
                                                      error_message,
-                                                     error_stacktrace);
+                                                     error_stacktrace,
+                                                     has_images ? R"(,"binary_images":)" : "",
+                                                     has_images ? binary_images : "");
     return serialized_log;
 }
 
@@ -75,7 +79,8 @@ void write_crash_report(int signum,
                         bool foreground,
                         const char *signal_name,
                         const char *error_message,
-                        const char *error_stacktrace) {
+                        const char *error_stacktrace,
+                        const char *binary_images) {
     using namespace std;
     static const std::string crash_log_filename = "crash_log";
 
@@ -111,7 +116,7 @@ void write_crash_report(int signum,
     const string file_path = main_context.storage_dir + "/" + crash_log_filename;
     const uint64_t timestamp = time_since_epoch();
     const std::string serialized_log = serialize_crash_report(
-            signum, timestamp, foreground, signal_name, error_message, error_stacktrace);
+            signum, timestamp, foreground, signal_name, error_message, error_stacktrace, binary_images);
 
     // write the log in the crash log file
     ofstream logs_file_output_stream(file_path.c_str(),

@@ -1,3 +1,7 @@
+# Unreleased
+
+* [FEATURE] NDK Crash Reports: include ELF Build IDs for shared libraries in native crash stacks. Backends that match symbols by ELF Build ID can reuse uploaded symbols across APK builds. Older reports and libraries without a readable ID retain their existing stack format.
+
 # 0.7.8 / 2026-12-24
 
 * [FIX] RUM: keep the original view and session when reporting a native crash or fatal ANR after the SDK clock correction changes between launches.

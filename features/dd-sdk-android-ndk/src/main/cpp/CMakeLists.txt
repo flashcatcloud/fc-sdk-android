@@ -22,6 +22,8 @@ add_library( # Sets the name of the library.
         utils/datetime-utils.h
         utils/backtrace-handler.cpp
         utils/backtrace-handler.h
+        utils/elf-build-id.cpp
+        utils/elf-build-id.h
         )
 find_library( # Sets the name of the path variable.
         log-lib
