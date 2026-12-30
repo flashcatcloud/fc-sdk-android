@@ -28,6 +28,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -144,39 +146,52 @@ class ProfilingFeatureTest {
         )
     }
 
-    @Test
-    fun `M not set Profiling sample rate W initialize() {smaller sample rate exists}`() {
+    @ParameterizedTest
+    @CsvSource(
+        "0, 0",
+        "0.39877892, 0.1",
+        "50, 0",
+        "50, 50",
+        "100, 99.9",
+        "100, 100"
+    )
+    fun `M keep stored rate W it is valid and at most the configured rate`(
+        configuredRate: Float,
+        storedRate: Float
+    ) {
         // Given
-        whenever(
-            mockSharedPreferencesStorage
-                .getFloat("dd_profiling_sample_rate", -1f)
-        ) doReturn fakeConfiguration.sampleRate - 1f
+        val configuration = fakeConfiguration.copy(sampleRate = configuredRate)
+        testedFeature = ProfilingFeature(mockSdkCore, configuration, mockProfiler)
+        whenever(mockSharedPreferencesStorage.getFloat("dd_profiling_sample_rate", -1f)) doReturn storedRate
 
         // When
         testedFeature.onInitialize(mockContext)
 
         // Then
-        verify(mockSharedPreferencesStorage, never()).putFloat(
-            "dd_profiling_sample_rate",
-            fakeConfiguration.sampleRate
-        )
+        verify(mockSharedPreferencesStorage, never()).putFloat(eq("dd_profiling_sample_rate"), any())
     }
 
-    @Test
-    fun `M set Profiling sample rate W initialize() {bigger sample rate exists}`() {
-        whenever(
-            mockSharedPreferencesStorage.getFloat("dd_profiling_sample_rate", -1f)
-        ) doReturn fakeConfiguration.sampleRate + 1f
+    @ParameterizedTest
+    @CsvSource(
+        "0, 0.1",
+        "0.39877892, -0.60122108",
+        "50, 100",
+        "99.9, 100"
+    )
+    fun `M persist configured rate W stored rate is negative or higher`(
+        configuredRate: Float,
+        storedRate: Float
+    ) {
+        // Given
+        val configuration = fakeConfiguration.copy(sampleRate = configuredRate)
+        testedFeature = ProfilingFeature(mockSdkCore, configuration, mockProfiler)
+        whenever(mockSharedPreferencesStorage.getFloat("dd_profiling_sample_rate", -1f)) doReturn storedRate
 
         // When
         testedFeature.onInitialize(mockContext)
 
         // Then
-        // Since the existing value was higher, it should be updated to the configuration value
-        verify(mockSharedPreferencesStorage).putFloat(
-            "dd_profiling_sample_rate",
-            fakeConfiguration.sampleRate
-        )
+        verify(mockSharedPreferencesStorage).putFloat("dd_profiling_sample_rate", configuredRate)
     }
 
     @Test
