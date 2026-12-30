@@ -344,6 +344,7 @@ internal class CrashBeacon(
             putOpt("usr_anonymous_id", user.anonymousId)
             putOpt("usr_id", user.id)
             put("version", datadogContext.version)
+            put("build_version", datadogContext.versionCode.toString())
             put("env", datadogContext.env)
             put("service", datadogContext.service)
             put("os_name", deviceInfo.osName)

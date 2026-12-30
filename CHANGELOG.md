@@ -1,6 +1,6 @@
 # Unreleased
 
-* [FIX] RUM: report the app build number (`build_version`) on native crashes and fatal ANRs. It was missing when the crash was attached to the last view of the crashed run. The value is the build that crashed, even if the app was updated before the next launch.
+* [FIX] RUM: Native crashes and fatal ANRs now include the app build number (`build_version`) saved with the last view or session. If neither recorded it, the report omits the build number to avoid attributing the crash to a later build. JVM and native crash beacons also include the build number.
 
 # 0.7.9 / 2026-12-30
 

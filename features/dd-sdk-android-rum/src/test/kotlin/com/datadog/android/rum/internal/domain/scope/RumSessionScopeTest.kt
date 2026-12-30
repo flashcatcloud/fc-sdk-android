@@ -506,7 +506,9 @@ internal class RumSessionScopeTest {
                         sessionId,
                         fakeParentContext.applicationId,
                         100f,
-                        sampledForError = false
+                        sampledForError = false,
+                        version = fakeDatadogContext.version,
+                        buildVersion = fakeDatadogContext.versionCode.toString()
                     ),
                     event.eventTime.timestamp
                 )
@@ -534,7 +536,9 @@ internal class RumSessionScopeTest {
                     sessionId,
                     fakeParentContext.applicationId,
                     0f,
-                    sampledForError = true
+                    sampledForError = true,
+                    version = fakeDatadogContext.version,
+                    buildVersion = fakeDatadogContext.versionCode.toString()
                 ),
                 event.eventTime.timestamp
             )

@@ -182,6 +182,7 @@ internal class CrashBeaconTest {
         assertThat(body.getString("view_id")).isEqualTo(fakeRumContext.viewId)
         assertThat(body.getString("view_name")).isEqualTo(fakeRumContext.viewName)
         assertThat(body.getString("version")).isEqualTo(fakeDatadogContext.version)
+        assertThat(body.get("build_version")).isEqualTo(fakeDatadogContext.versionCode.toString())
         assertThat(body.getString("service")).isEqualTo(fakeDatadogContext.service)
         assertThat(body.getString("sdk_version")).isEqualTo(fakeDatadogContext.sdkVersion)
         assertThat(body.getString("source")).isEqualTo(fakeDatadogContext.source)
@@ -193,7 +194,7 @@ internal class CrashBeaconTest {
     @Test
     fun `M preserve symbolication identifiers W send() { native crash }`() {
         whenever(mockCall.execute()) doReturn response(202)
-        fakeDatadogContext = fakeDatadogContext.copy(appBuildId = "build-a")
+        fakeDatadogContext = fakeDatadogContext.copy(appBuildId = "build-a", versionCode = 100)
 
         testedBeacon.send(
             { fakeDatadogContext },
@@ -212,6 +213,7 @@ internal class CrashBeaconTest {
         assertThat(images.getJSONObject(0).getString("uuid")).isEqualTo("00112233445566778899aabbccddeeff")
         assertThat(body.getString("source_type")).isEqualTo("ndk")
         assertThat(body.getString("build_id")).isEqualTo("build-a")
+        assertThat(body.get("build_version")).isEqualTo("100")
         assertThat(body.getString("arch")).isEqualTo(fakeDatadogContext.deviceInfo.architecture)
     }
 
