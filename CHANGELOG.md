@@ -1,3 +1,7 @@
+# Unreleased
+
+* [FIX] RUM: Native crashes and fatal ANRs now include the app build number (`build_version`) saved with the last view or session. If neither recorded it, the report omits the build number to avoid attributing the crash to a later build. JVM and native crash beacons also include the build number.
+
 # 0.7.9 / 2026-12-30
 
 * [FIX] NDK Crash Reports: preserve the first native crash report when multiple threads crash together, even when crash beacons are disabled.

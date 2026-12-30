@@ -227,7 +227,7 @@ internal class RumSessionScope(
                 now - sessionStartNs.get() < sessionMaxDurationNanos &&
                 !isKeptOnErrorUnderCurrentSettings()
             ) {
-                renewSession(event.eventTime, now, StartReason.EXPLICIT_STOP, writeScope)
+                renewSession(event.eventTime, now, StartReason.EXPLICIT_STOP, datadogContext, writeScope)
             }
         } else if (event is RumRawEvent.SetForcedSession && isActive) {
             // FLASHCAT FORK - the escape hatch for "collect this user NOW": the application knows
@@ -245,7 +245,7 @@ internal class RumSessionScope(
                 writeScope { withheldEvents?.forceRelease(releasedSessionId, it) }
                 if (sessionState == State.WITHHELD) sessionState = State.TRACKED
             } else if (sessionState != State.TRACKED) {
-                renewSession(event.eventTime, now, StartReason.EXPLICIT_STOP, writeScope)
+                renewSession(event.eventTime, now, StartReason.EXPLICIT_STOP, datadogContext, writeScope)
                 // Forcing is a deliberate act of the host application; without this the renewal
                 // is immediately re-expired when no user interaction happened yet.
                 lastUserInteractionNs.set(now)
@@ -261,7 +261,7 @@ internal class RumSessionScope(
             sessionState = State.TRACKED
         }
 
-        updateSession(event, now, writeScope)
+        updateSession(event, now, datadogContext, writeScope)
 
         val actualWriter = when (sessionState) {
             State.TRACKED -> writer
@@ -392,7 +392,12 @@ internal class RumSessionScope(
         TimeUnit.MILLISECONDS.toNanos(sdkCore.timeProvider.getDeviceElapsedRealtimeMillis())
 
     @Suppress("ComplexMethod")
-    private fun updateSession(event: RumRawEvent, now: Long, writeScope: EventWriteScope) {
+    private fun updateSession(
+        event: RumRawEvent,
+        now: Long,
+        datadogContext: DatadogContext,
+        writeScope: EventWriteScope
+    ) {
         val isNewSession = sessionId == RumContext.NULL_UUID
 
         val timeSinceLastInteractionNs = now - lastUserInteractionNs.get()
@@ -429,20 +434,20 @@ internal class RumSessionScope(
                 } else {
                     StartReason.MAX_DURATION
                 }
-                renewSession(event.eventTime, now, reason, writeScope)
+                renewSession(event.eventTime, now, reason, datadogContext, writeScope)
             }
             lastUserInteractionNs.set(now)
         } else if (isExpired) {
             val isFatalError = isActive && event is RumRawEvent.AddError && event.isFatal
             if ((backgroundTrackingEnabled || isFatalError) && (isBackgroundEvent || isSdkInitInBackground)) {
-                renewSession(event.eventTime, now, StartReason.BACKGROUND_LAUNCH, writeScope)
+                renewSession(event.eventTime, now, StartReason.BACKGROUND_LAUNCH, datadogContext, writeScope)
                 lastUserInteractionNs.set(now)
             } else {
                 if (sessionState != State.EXPIRED) endWithheldSession(writeScope)
                 sessionState = State.EXPIRED
             }
         } else if (isTimedOut) {
-            renewSession(event.eventTime, now, StartReason.MAX_DURATION, writeScope)
+            renewSession(event.eventTime, now, StartReason.MAX_DURATION, datadogContext, writeScope)
         }
 
         updateSessionStateForSessionReplay(sessionState, sessionId)
@@ -461,7 +466,13 @@ internal class RumSessionScope(
     }
 
     @Suppress("LongMethod")
-    private fun renewSession(time: Time, now: Long, reason: StartReason, writeScope: EventWriteScope) {
+    private fun renewSession(
+        time: Time,
+        now: Long,
+        reason: StartReason,
+        datadogContext: DatadogContext,
+        writeScope: EventWriteScope
+    ) {
         endWithheldSession(writeScope)
         // FLASHCAT FORK - read the console's rate here, at the one moment a session's fate is
         // decided. A session already running is never redrawn, so a rate arriving mid-session
@@ -496,7 +507,7 @@ internal class RumSessionScope(
         }
         sessionId = UUID.randomUUID().toString()
         // A stopped session draining alongside the one that replaced it does not speak for the slot.
-        if (isActive) markSession(time.timestamp, writeScope)
+        if (isActive) markSession(time.timestamp, datadogContext, writeScope)
         replayOnError = withheldEvents != null && (remoteValues?.sessionReplayOnError ?: sessionReplayOnError)
         val drawnSessionId = sessionId
         replayWatched = !sampledForError && keepSession && replayOnError
@@ -549,7 +560,7 @@ internal class RumSessionScope(
      * reported in this session, as drawn, if it was kept - not drawn a second time, which would
      * keep a kept session's crash only at the rate squared.
      */
-    private fun markSession(timestamp: Long, writeScope: EventWriteScope) {
+    private fun markSession(timestamp: Long, datadogContext: DatadogContext, writeScope: EventWriteScope) {
         val marker = if (sessionState == State.NOT_TRACKED) {
             DatadogLateCrashReporter.untrackedSessionMarker(sessionId, timestamp)
         } else {
@@ -558,7 +569,9 @@ internal class RumSessionScope(
                     id = sessionId,
                     applicationId = parentScope.getRumContext().applicationId,
                     sampleRate = effectiveSampleRate,
-                    sampledForError = sampledForError
+                    sampledForError = sampledForError,
+                    version = datadogContext.version,
+                    buildVersion = datadogContext.versionCode.toString()
                 ),
                 timestamp
             )

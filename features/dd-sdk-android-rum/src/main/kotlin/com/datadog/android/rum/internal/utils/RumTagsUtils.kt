@@ -9,11 +9,11 @@ package com.datadog.android.rum.internal.utils
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.rum.RumAttributes
 
-internal fun buildDDTagsString(context: DatadogContext): String {
+internal fun buildDDTagsString(context: DatadogContext, appVersion: String = context.version): String {
     return buildString {
         with(context) {
             append("${RumAttributes.SERVICE_NAME}:$service").append(",")
-            append("${RumAttributes.APPLICATION_VERSION}:$version").append(",")
+            append("${RumAttributes.APPLICATION_VERSION}:$appVersion").append(",")
             append("${RumAttributes.SDK_VERSION}:$sdkVersion").append(",")
             append("${RumAttributes.ENV}:$env")
 

@@ -470,7 +470,15 @@ internal class DatadogLateCrashReporter(
             ?.takeIf { it.isNumber }?.asFloat ?: return null
         val sampledForError = (marker.get(MARKER_SAMPLED_FOR_ERROR_KEY) as? JsonPrimitive)
             ?.takeIf { it.isBoolean }?.asBoolean ?: return null
-        return LastSlot.Tracked(date, CrashSession(sessionId, applicationId, sampleRate, sampledForError))
+        val session = CrashSession(
+            sessionId,
+            applicationId,
+            sampleRate,
+            sampledForError,
+            version = marker.stringOrNull(MARKER_VERSION_KEY),
+            buildVersion = marker.stringOrNull(MARKER_BUILD_VERSION_KEY)
+        )
+        return LastSlot.Tracked(date, session)
     }
 
     private fun JsonObject.longOrNull(key: String): Long? =
@@ -562,6 +570,7 @@ internal class DatadogLateCrashReporter(
     ): ViewEvent {
         val deviceInfo = datadogContext.deviceInfo
         val user = datadogContext.userInfo
+        val appVersion = session.version ?: datadogContext.version
         return ViewEvent(
             date = date,
             application = ViewEvent.Application(
@@ -569,10 +578,11 @@ internal class DatadogLateCrashReporter(
                 currentLocale = deviceInfo.localeInfo.currentLocale
             ),
             service = datadogContext.service,
-            version = datadogContext.version,
-            buildVersion = datadogContext.versionCode.toString(),
+            version = appVersion,
+            // Older markers and sessions drawn at recovery cannot identify the crashed build.
+            buildVersion = session.buildVersion,
             buildId = datadogContext.appBuildId,
-            ddtags = buildDDTagsString(datadogContext),
+            ddtags = buildDDTagsString(datadogContext, appVersion),
             session = ViewEvent.ViewEventSession(
                 id = session.id,
                 type = ViewEvent.ViewEventSessionType.USER,
@@ -750,7 +760,8 @@ internal class DatadogLateCrashReporter(
                 timeSinceAppStart = timeSinceAppStartMs
             ),
             version = viewEvent.version,
-            ddtags = buildDDTagsString(datadogContext)
+            buildVersion = viewEvent.buildVersion,
+            ddtags = buildDDTagsString(datadogContext, viewEvent.version ?: datadogContext.version)
         )
     }
 
@@ -884,6 +895,8 @@ internal class DatadogLateCrashReporter(
         private const val MARKER_SAMPLE_RATE_KEY = "sample_rate"
         private const val MARKER_SAMPLED_FOR_ERROR_KEY = "sampled_for_error"
         private const val MARKER_DATE_KEY = "date"
+        private const val MARKER_VERSION_KEY = "version"
+        private const val MARKER_BUILD_VERSION_KEY = "build_version"
 
         /**
          * FLASHCAT FORK - written to the slot of the last view when a session is drawn as not
@@ -908,6 +921,8 @@ internal class DatadogLateCrashReporter(
                 addProperty(MARKER_APPLICATION_ID_KEY, session.applicationId)
                 addProperty(MARKER_SAMPLE_RATE_KEY, session.sampleRate)
                 addProperty(MARKER_SAMPLED_FOR_ERROR_KEY, session.sampledForError)
+                session.version?.let { addProperty(MARKER_VERSION_KEY, it) }
+                session.buildVersion?.let { addProperty(MARKER_BUILD_VERSION_KEY, it) }
                 addProperty(MARKER_DATE_KEY, timestamp)
             }
             return JsonObject().apply { add(TRACKED_SESSION_KEY, marker) }.toString().toByteArray(Charsets.UTF_8)
@@ -922,7 +937,9 @@ internal class DatadogLateCrashReporter(
         val id: String,
         val applicationId: String,
         val sampleRate: Float,
-        val sampledForError: Boolean
+        val sampledForError: Boolean,
+        val version: String? = null,
+        val buildVersion: String? = null
     )
 
     private sealed class LastSlot {
