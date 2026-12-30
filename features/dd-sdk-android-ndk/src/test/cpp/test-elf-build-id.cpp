@@ -7,6 +7,7 @@
 #include <elf.h>
 #include <link.h>
 #include <string>
+#include <vector>
 
 namespace {
     struct Image {
@@ -92,6 +93,34 @@ TEST collect_stack_images_once(void) {
     PASS();
 }
 
+namespace {
+    // Fill the PC buffer with the same call sites even when the caller changes.
+    __attribute__((noinline, disable_tail_calls))
+    bool capture_recursive_stack(size_t depth, size_t start, char *stack, char *images) {
+        if (depth == 0) return generate_backtrace(stack, start, max_stack_size, images);
+        return capture_recursive_stack(depth - 1, start, stack, images);
+    }
+}
+
+TEST collecting_images_preserves_unread_frames(void) {
+    std::vector<char> plain(max_stack_size);
+    std::vector<char> with_images(max_stack_size);
+    std::vector<char> images(max_binary_images_size);
+    for (size_t start : {size_t{0}, stack_frames_start_index}) {
+        ASSERT(capture_recursive_stack(max_stack_frames, start, plain.data(), nullptr));
+        ASSERT(capture_recursive_stack(max_stack_frames, start, with_images.data(), images.data()));
+        ASSERT_STR_EQ(plain.data(), with_images.data());
+        const std::string stack(with_images.data());
+        ASSERT(stack.find(std::to_string(max_stack_frames - start - 1) + "  pc ") != std::string::npos);
+        const std::string json(images.data());
+        const std::string library = R"("name":"libdatadog-native-lib-test.so")";
+        const auto first = json.find(library);
+        ASSERT(first != std::string::npos);
+        ASSERT_EQ(std::string::npos, json.find(library, first + 1));
+    }
+    PASS();
+}
+
 TEST classify_system_images(void) {
     ASSERT(ndk::is_system_image("/system_ext/lib64/libext.so"));
     ASSERT(ndk::is_system_image("/odm/lib/liboem.so"));
@@ -106,4 +135,5 @@ SUITE (elf_build_id) {
     RUN_TEST(read_complete_build_id);
     RUN_TEST(skip_invalid_image);
     RUN_TEST(collect_stack_images_once);
+    RUN_TEST(collecting_images_preserves_unread_frames);
 }
