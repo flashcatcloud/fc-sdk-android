@@ -31,10 +31,11 @@ namespace {
     struct BinaryImages {
         char *output;
         size_t used = 0;
-        uintptr_t seen[max_stack_frames];
+        uintptr_t (&seen)[max_stack_frames];
         size_t count = 0;
 
-        explicit BinaryImages(char *buffer) : output(buffer) {
+        BinaryImages(char *buffer, uintptr_t (&frames)[max_stack_frames])
+            : output(buffer), seen(frames) {
             if (output) output[0] = '\0';
         }
 
@@ -78,6 +79,9 @@ namespace {
             output[used + 1] = '\0';
         }
     };
+
+    static_assert(sizeof(BinaryImages) <= 64,
+                  "Keep per-frame storage off the signal stack; reuse consumed PCs");
 
     _Unwind_Reason_Code unwind_callback(struct _Unwind_Context *context, void *arg) {
         auto *state = static_cast<BacktraceState *>(arg);
@@ -165,18 +169,17 @@ bool copyString(const std::string &str, char *ptr, size_t max_size) {
 }
 
 bool generate_backtrace(char *backtrace_ptr, size_t start_index, size_t max_size, char *images) {
-    // define the buffer which will hold pointers to stack memory addresses
-    uintptr_t buffer[max_stack_frames];
-    // we will now unwind the stack and capture all the memory addresses up to max_stack_frames in
-    // the buffer
-    const size_t number_of_captured_frames = capture_backtrace(buffer, max_stack_frames);
+    uintptr_t frames[max_stack_frames];
+    const size_t frame_count = capture_backtrace(frames, max_stack_frames);
     std::string backtrace;
-    BinaryImages binary_images(images);
     backtrace.reserve(max_size);
-    for (size_t idx = start_index; idx < number_of_captured_frames; ++idx) {
-        // we will iterate through all the stack addresses and translate each address in
-        // readable information
-        get_info_from_address(idx - start_index, buffer[idx], backtrace, binary_images);
+    // A second max_stack_frames array can exhaust the signal stack on worker threads.
+    // Each frame contributes at most one base, so seen[count] can only overwrite a
+    // consumed PC (count <= idx). Read the PC by value before recording its image.
+    BinaryImages binary_images(images, frames);
+    for (size_t idx = start_index; idx < frame_count; ++idx) {
+        const uintptr_t pc = frames[idx];
+        get_info_from_address(idx - start_index, pc, backtrace, binary_images);
         if (backtrace.length() > max_size) {
             // No reason to continue, we're at the max size we're willing to dedicate to
             // this string
