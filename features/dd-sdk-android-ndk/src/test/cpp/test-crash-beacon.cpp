@@ -64,7 +64,42 @@ TEST a_losing_crash_cannot_replace_the_signal_or_budget(void) {
     PASS();
 }
 
+TEST installing_the_beacon_does_not_release_an_active_report(void) {
+    ASSERT_FALSE(crash_beacon_installed);
+    ASSERT(crash_beacon_try_claim(SIGSEGV));
+    ASSERT(crash_beacon_install());
+    const bool kept_owner = crash_beacon_is_owner() && !crash_beacon_try_claim(SIGBUS);
+    crash_beacon_reset();
+    crash_beacon_uninstall();
+    ASSERT_EQ(0, crash_beacon_wait_for_crash());
+    ASSERT(kept_owner);
+    PASS();
+}
+
+TEST a_competing_thread_can_resume_when_the_handler_returns(void) {
+    ASSERT_FALSE(crash_beacon_installed);
+    ASSERT(crash_beacon_try_claim(SIGSEGV));
+    std::atomic<bool> ready{false};
+    bool lost = false;
+    bool resumed = false;
+    std::thread other([&] {
+        lost = !crash_beacon_try_claim(SIGBUS) && !crash_beacon_is_owner();
+        ready.store(true);
+        resumed = crash_beacon_wait_for_owner();
+    });
+    while (!ready.load()) std::this_thread::yield();
+    crash_beacon_reset();
+    other.join();
+    ASSERT(lost);
+    ASSERT(resumed);
+    ASSERT(crash_beacon_try_claim(SIGABRT));
+    crash_beacon_reset();
+    PASS();
+}
+
 SUITE(crash_beacon) {
+    RUN_TEST(installing_the_beacon_does_not_release_an_active_report);
+    RUN_TEST(a_competing_thread_can_resume_when_the_handler_returns);
     RUN_TEST(only_one_concurrent_crash_can_claim_the_report);
     RUN_TEST(a_losing_crash_cannot_replace_the_signal_or_budget);
 }
