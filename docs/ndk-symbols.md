@@ -35,6 +35,11 @@ load address once and reserves 16 KiB for complete image entries. IDs outside 16
 unreadable notes and unsupported images are skipped. If no images are available the field
 is omitted. This feature does not change Java/Kotlin mapping files or upload tasks.
 
+When multiple native threads crash together, the first handler to claim the report
+collects the stack and images. Other threads leave those buffers untouched even when
+crash beacons are disabled. They wait up to three seconds before handing off their
+signal if the first handler is stuck. A timeout can still interrupt a stalled write.
+
 Foreground crash beacons also send non-system images in `crash_binary_images` when space permits.
 The optional list is omitted when it exceeds 2 KiB or cannot be parsed. The entire beacon,
 including its shortened stack, stays within the existing 8 KiB limit. The full report on

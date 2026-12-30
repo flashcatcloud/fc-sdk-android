@@ -25,6 +25,8 @@ static int64_t report_uptime_ms = 0;
 static struct timespec wait_started;
 /* The signal the beacon was woken for; 0 until a crash claims the beacon. Accessed atomically. */
 static int crash_signal = 0;
+// Protect the shared crash buffers even when there are no beacon pipes.
+_Static_assert(__atomic_always_lock_free(sizeof(int), 0), "Signal handler requires lock-free ownership");
 static int owner_tid = 0;
 /* The beacon thread, once it waits: a crash on it must let the crashed thread it serves go on. */
 static volatile pid_t beacon_tid = 0;
@@ -73,8 +75,7 @@ bool crash_beacon_install(void) {
     if (!create_pipes()) {
         return false;
     }
-    __atomic_store_n(&crash_signal, 0, __ATOMIC_SEQ_CST);
-    __atomic_store_n(&owner_tid, 0, __ATOMIC_SEQ_CST);
+    // Installation can race a crash. Only the reporting thread may release its claim.
     crash_beacon_installed = 1;
     return true;
 }
@@ -112,6 +113,10 @@ bool crash_beacon_try_claim(int signum) {
     int expected = 0;
     if (!__atomic_compare_exchange_n(&owner_tid, &expected, gettid(), false,
                                     __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return false;
+    if (!crash_beacon_installed) {
+        claimed_arm_state = 0;
+        return true;
+    }
     __atomic_store_n(&crash_signal, signum, __ATOMIC_SEQ_CST);
     claimed_arm_state = __atomic_load_n(&arm_state, __ATOMIC_SEQ_CST);
     report_time_ms = 0;
@@ -183,13 +188,19 @@ void crash_beacon_reset(void) {
     __atomic_store_n(&owner_tid, 0, __ATOMIC_SEQ_CST);
 }
 
-void crash_beacon_park(void) {
-    // Only the beacon thread releases the crashed thread: it was the one it waited for. Any other
-    // thread just stays out of the way while the first crash ends the process.
-    if (gettid() == beacon_tid) {
+bool crash_beacon_wait_for_owner(void) {
+    // If the beacon worker itself crashed, do not make the owner wait for its reply.
+    if (crash_beacon_installed && gettid() == beacon_tid) {
         crash_beacon_finish();
     }
-    for (;;) {
-        pause();
+    // Normally the first crash ends the process. The previous handler may instead
+    // return, or the owner may need a lock held by this thread. Bound the wait
+    // above the maximum 2 s beacon timeout and never take over the report.
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    while (__atomic_load_n(&owner_tid, __ATOMIC_SEQ_CST) != 0) {
+        if (elapsed_ms(&start) >= 3000) return false;
+        poll(NULL, 0, 10);
     }
+    return true;
 }

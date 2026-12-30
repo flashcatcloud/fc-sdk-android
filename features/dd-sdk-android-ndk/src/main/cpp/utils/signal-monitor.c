@@ -151,16 +151,31 @@ void uninstall_handlers() {
 void handle_signal(int signum, siginfo_t *info, void *user_context) {
     // Freeze visibility before unwinding. Activity callbacks can still run on another thread.
     const bool foreground = is_app_in_foreground();
-    // FLASHCAT FORK - a crash while the crash beacon of an earlier one is under way keeps that
-    // earlier crash's report and lets it end the process. Only reachable with the beacon on.
-    if (crash_beacon_installed && !crash_beacon_try_claim(signum)) {
+    // Both the stack and the image list live in backtrace_scratch. Claim before
+    // unwinding: the file lock alone cannot protect either buffer or the handoff.
+    if (!crash_beacon_try_claim(signum)) {
         if (crash_beacon_is_owner()) {
-            // A recursive fault in unwinding/reporting cannot wait for itself to finish.
+            // Recursive fault: never wait for ourselves.
             uninstall_handlers();
-            invoke_previous_handler(signum, info, user_context);
-            return;
+        } else if (!crash_beacon_wait_for_owner()) {
+            // The owner is stuck. Restore just our signal before chaining (the
+            // previous action may be SIG_DFL, which we invoke by re-raising).
+            for (size_t i = 0; i < handled_signals_size(); ++i) {
+                if (handled_signals[i].signal_value == signum) {
+                    sigaction(signum, (const struct sigaction *) &original_sigactions[i], NULL);
+                    break;
+                }
+            }
         }
-        crash_beacon_park();
+        invoke_previous_handler(signum, info, user_context);
+        return;
+    }
+
+    // A delayed second handler may only run after the first one has returned.
+    if (!handlers_installed) {
+        crash_beacon_reset();
+        invoke_previous_handler(signum, info, user_context);
+        return;
     }
 
     const size_t signals_array_size = handled_signals_size();
@@ -199,9 +214,7 @@ void handle_signal(int signum, siginfo_t *info, void *user_context) {
     invoke_previous_handler(signum, info, user_context);
 
     // FLASHCAT FORK - reached only when the previous handler let the process live on.
-    if (crash_beacon_installed) {
-        crash_beacon_reset();
-    }
+    crash_beacon_reset();
 }
 
 bool configure_signal_stack() {
