@@ -216,8 +216,8 @@ internal class NdkCrashBeacon(
     private data class CrashReport(val stack: String = "", val images: String? = null)
 
     /**
-     * The stack and optional ELF images of the report written for this crash. The signal handler only wakes us after that
-     * write succeeds, and the timestamp in the file is the one [NativeCrash.timestampMs] carries.
+     * The stack and optional ELF images of the report written for this crash. The signal handler wakes us only
+     * after the write succeeds. The file timestamp matches [NativeCrash.timestampMs].
      * A file from a crash this process survived must not be attached to the next one.
      */
     @Suppress("TooGenericExceptionCaught")

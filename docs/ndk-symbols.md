@@ -29,7 +29,7 @@ PCs in `error.stack` are unchanged. A RUM error can include the following fields
 ```
 
 For Android ELF images, `uuid` carries the complete lowercase hexadecimal GNU Build ID
-in byte order, including any bytes after the first 16. It is the Symbolicator `code_id`.
+in byte order, including any bytes after the first 16.
 The SDK uses the ELF machine to report `arm`, `arm64`, `x86` or `x64`. It records each
 load address once and reserves 16 KiB for complete image entries. IDs outside 16–64 bytes,
 unreadable notes and unsupported images are skipped. If no images are available the field
@@ -39,20 +39,3 @@ Foreground crash beacons also send non-system images in `crash_binary_images` wh
 The optional list is omitted when it exceeds 2 KiB or cannot be parsed. The entire beacon,
 including its shortened stack, stays within the existing 8 KiB limit. The full report on
 the next launch reads the original images independently.
-
-## Backend rollout and verification
-
-1. Forward the saved images to Android native enrichment. Match a frame by library basename
-   and architecture. Resolve a unique Build ID within the authenticated account, derive the
-   debug ID with the upload path's existing conversion, and use the frame's relative PC as is.
-   If several distinct IDs match, leave that frame unresolved. The stack has no absolute PC
-   to distinguish those images.
-2. Use the exact APK mapping for legacy frames without an ID. If a known ID has no symbols,
-   report the missing library, architecture and ID. Never substitute another build's same-named
-   file. Include account, architecture and image identities in the stack cache key. Exclude
-   randomized load addresses and keep shared symbols available while still referenced.
-3. Upload symbols for APK A. Build APK B with a new APK ID and the same library. Without
-   uploading symbols for B, verify the same crash resolves to the same function and source line.
-   Then replace the library with a different Build ID under the same name and verify that its
-   frames stay unresolved until the new symbols are uploaded. Repeat with another account
-   to verify isolation.

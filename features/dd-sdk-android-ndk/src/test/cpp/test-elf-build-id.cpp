@@ -92,7 +92,17 @@ TEST collect_stack_images_once(void) {
     PASS();
 }
 
+TEST classify_system_images(void) {
+    ASSERT(ndk::is_system_image("/system_ext/lib64/libext.so"));
+    ASSERT(ndk::is_system_image("/odm/lib/liboem.so"));
+    ASSERT(ndk::is_system_image("/system/lib/libc.so"));
+    ASSERT_FALSE(ndk::is_system_image("/data/app/system_ext/lib64/libext.so"));
+    ASSERT_FALSE(ndk::is_system_image("/odm_app/lib/liboem.so"));
+    PASS();
+}
+
 SUITE (elf_build_id) {
+    RUN_TEST(classify_system_images);
     RUN_TEST(read_complete_build_id);
     RUN_TEST(skip_invalid_image);
     RUN_TEST(collect_stack_images_once);

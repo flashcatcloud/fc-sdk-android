@@ -52,8 +52,7 @@ namespace {
             }
             ndk::BuildId id;
             if (!ndk::read_build_id(base, id)) return;
-            const bool system = path.find("/system/") == 0 || path.find("/apex/") == 0 ||
-                                path.find("/vendor/") == 0 || path.find("/product/") == 0;
+            const bool system = ndk::is_system_image(path);
             char uuid[2 * ndk::max_build_id_bytes];
             constexpr char hex[] = "0123456789abcdef";
             for (size_t i = 0; i < id.size; ++i) {

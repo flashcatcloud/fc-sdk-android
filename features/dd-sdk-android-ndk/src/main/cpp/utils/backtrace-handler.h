@@ -28,6 +28,15 @@ bool generate_backtrace(char *backtrace_ptr, size_t start_index, size_t max_size
 }
 
 #include <string>
+#include <string_view>
+
+namespace ndk {
+    constexpr bool is_system_image(std::string_view path) {
+        return path.find("/system/") == 0 || path.find("/system_ext/") == 0 ||
+               path.find("/apex/") == 0 || path.find("/vendor/") == 0 ||
+               path.find("/odm/") == 0 || path.find("/product/") == 0;
+    }
+}
 
 // Copies at most max_size - 1 characters and always NUL-terminates within max_size bytes.
 bool copyString(const std::string &str, char *ptr, size_t max_size);
