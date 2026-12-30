@@ -20,6 +20,7 @@ import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InterruptedIOException
 import java.net.URLEncoder
@@ -131,6 +132,7 @@ internal class CrashBeacon(
      * @param persistedDate the JVM report's already persisted date, immune to later clock/view changes.
      * @param stack the crash stack, the same text the full report stores. Shortened to keep the body
      * within [MAX_BEACON_BYTES]. Empty sends no `crash_stack`.
+     * @param binaryImages optional JSON array of ELF images from the same native report.
      * @param sourceType the stack's symbolication type: `android` for JVM crashes, `ndk` for native crashes.
      */
     @Suppress("TooGenericExceptionCaught", "LongParameterList", "ReturnCount")
@@ -148,7 +150,8 @@ internal class CrashBeacon(
         persistedDate: Long? = null,
         persistedForeground: Boolean? = null,
         stack: String = "",
-        sourceType: String = "android"
+        sourceType: String = "android",
+        binaryImages: String? = null
     ): Result? {
         val claim = reservation ?: reserve() ?: return null
         if (claim.owner !== this || !claim.used.compareAndSet(false, true)) return null
@@ -187,7 +190,8 @@ internal class CrashBeacon(
                         onDispatch,
                         persistedDate,
                         stack,
-                        sourceType
+                        sourceType,
+                        binaryImages
                     )
                 } catch (e: Throwable) {
                     // Logging belongs inside the bound too: a logger can itself wait on SDK state.
@@ -231,7 +235,8 @@ internal class CrashBeacon(
         onDispatch: (Long) -> Unit,
         persistedDate: Long?,
         stack: String,
-        sourceType: String
+        sourceType: String,
+        binaryImages: String?
     ): String {
         val datadogContext = readContext() ?: return STATUS_FAILED
         val rumContext = RumContext.fromFeatureContext(
@@ -264,7 +269,8 @@ internal class CrashBeacon(
             date,
             timeSinceAppStartMs,
             stack,
-            sourceType
+            sourceType,
+            binaryImages
         )
         // Persist the date before claiming dispatch. Failure must stop the request, just like an
         // id write failure. If persistence outlives the wait, the CAS prevents a late request.
@@ -309,12 +315,14 @@ internal class CrashBeacon(
         date: Long,
         timeSinceAppStartMs: Long,
         stack: String = "",
-        sourceType: String = "android"
+        sourceType: String = "android",
+        binaryImages: String? = null
     ): String {
         // This exact corrected date is also passed to the crash report. A view change or clock
         // sync while the request is in flight must not change the ledger's launch-date key.
         val deviceInfo = datadogContext.deviceInfo
         val user = datadogContext.userInfo
+        val images = if (sourceType == "ndk" && binaryImages != null) beaconImages(binaryImages) else null
         fun encode(includedStack: String): String = JSONObject().apply {
             put("crash_id", crashId)
             put("application_id", applicationId)
@@ -349,7 +357,10 @@ internal class CrashBeacon(
             putOpt("build_id", datadogContext.appBuildId)
             // The same text as the full report's error.stack. Left out when there is none, or when
             // even a truncated stack would push the body past the intake limit.
-            if (includedStack.isNotEmpty()) put(CRASH_STACK, includedStack)
+            if (includedStack.isNotEmpty()) {
+                put(CRASH_STACK, includedStack)
+                putOpt("crash_binary_images", images)
+            }
         }.toString()
 
         // Out of memory is a common way to crash: a stack that cannot be added must not cost the
@@ -402,6 +413,27 @@ internal class CrashBeacon(
         /** The intake rejects a beacon larger than this. The stack is shortened to stay inside it. */
         internal const val MAX_BEACON_BYTES = 8 * 1024
         internal const val CRASH_STACK = "crash_stack"
+
+        // Prioritize the stack. Never send a partial list that might hide a conflicting ID.
+        @Suppress("TooGenericExceptionCaught")
+        private fun beaconImages(raw: String): JSONArray? {
+            if (raw.length > MAX_BEACON_BYTES) return null
+            return try {
+                val images = JSONArray(raw)
+                val appImages = JSONArray()
+                for (i in 0 until images.length()) {
+                    val image = images.getJSONObject(i)
+                    if (!image.optBoolean("is_system")) appImages.put(image)
+                }
+                appImages.takeIf {
+                    it.length() > 0 && it.toString().toByteArray(Charsets.UTF_8).size <= MAX_BEACON_BYTES / 4
+                }
+            } catch (_: Throwable) {
+                // Image parsing is optional, even during an out-of-memory crash.
+                null
+            }
+        }
+
         internal const val STACK_TRUNCATED_MARK = "\n\t... stack truncated"
         private const val CAUSED_BY = "\nCaused by: "
 

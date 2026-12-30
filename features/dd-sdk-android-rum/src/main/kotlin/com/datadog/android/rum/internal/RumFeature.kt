@@ -1151,6 +1151,7 @@ internal class RumFeature(
             message = message,
             stack = stack,
             sourceType = "ndk",
+            binaryImages = event["binaryImages"] as? String,
             crashTimeMs = crashTimeMs,
             timeSinceAppStartMs = timeSinceAppStartMs,
             onCrashId = onCrashId,

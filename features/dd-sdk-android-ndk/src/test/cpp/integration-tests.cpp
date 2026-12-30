@@ -48,6 +48,7 @@ int run_jni_env_dependent_tests(JNIEnv *env) {
 }
 
 SUITE_EXTERN(crash_beacon);
+SUITE_EXTERN(elf_build_id);
 
 int run_test_suites() {
     int argc = 0;
@@ -57,6 +58,7 @@ int run_test_suites() {
     RUN_SUITE(signal_monitor);
     RUN_SUITE(string_utils);
     RUN_SUITE(crash_log);
+    RUN_SUITE(elf_build_id);
     RUN_SUITE(crash_beacon);
     RUN_SUITE(string_copy);
     // This test fails on Bitrise on the first backtrace line assertion even and was not able to
@@ -72,7 +74,7 @@ void test_generate_log(
         const char *signal_name,
         const char *signal_error_message,
         const char *error_stack) {
-    write_crash_report(signal, is_app_in_foreground(), signal_name, signal_error_message, error_stack);
+    write_crash_report(signal, is_app_in_foreground(), signal_name, signal_error_message, error_stack, nullptr);
 }
 
 

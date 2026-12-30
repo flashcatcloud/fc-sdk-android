@@ -12,6 +12,13 @@ See the dedicated [Flashcat Android Log Collection documentation][1] to learn ho
 
 See the dedicated [Flashcat Android RUM Collection documentation][2] to learn how to send RUM data from your Android or Android TV application to Flashcat.
 
+### Native symbols across APK builds
+
+With NDK crash reporting enabled, the SDK records the GNU Build ID of each readable `.so` in
+the crash stack. A RUM backend that supports [ELF Build ID matching](docs/ndk-symbols.md)
+can reuse previously uploaded symbols for the same binary across APK builds. Keep uploading
+symbols for each APK until your backend supports this lookup.
+
 ### Native crash reporting alongside Bugly
 
 Initialize Bugly before calling `NdkCrashReports.enable()`. If RUM must start first, initialize

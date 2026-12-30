@@ -9,6 +9,7 @@ add_library(
         integration-tests.cpp
         test-crash-beacon.cpp
         test-crash-log.cpp
+        test-elf-build-id.cpp
         test-datetime-utils.cpp
         test-format-utils.cpp
         test-generate-backtrace.cpp

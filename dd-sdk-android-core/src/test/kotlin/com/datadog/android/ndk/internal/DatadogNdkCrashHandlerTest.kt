@@ -16,6 +16,7 @@ import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.android.utils.verifyLog
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -121,7 +122,10 @@ internal class DatadogNdkCrashHandlerTest {
 
     @Test
     fun `M retain native crash across restart until RUM acknowledges delivery`() {
-        fakeNdkCrashLog = fakeNdkCrashLog.copy(processId = 12345L, inForeground = false)
+        val images = JsonParser.parseString(
+            """[{"uuid":"00112233445566778899aabbccddeeff","name":"libapp.so","is_system":false}]"""
+        ).asJsonArray
+        fakeNdkCrashLog = fakeNdkCrashLog.copy(processId = 12345L, inForeground = false, binaryImages = images)
         whenever(mockExecutorService.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
         whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn mockRumFeatureScope
         val view = JsonObject().apply { addProperty("previous-run", true) }
@@ -146,6 +150,7 @@ internal class DatadogNdkCrashHandlerTest {
         assertThat(events.allValues.map { it["lastViewEvent"] }).containsExactly(view, view)
         assertThat(events.allValues.map { it["inForeground"] }).containsExactly(false, false)
         assertThat(events.allValues.map { it["processId"] }).containsExactly(12345L, 12345L)
+        assertThat(events.allValues.map { it["binaryImages"] }).containsExactly(images, images)
         assertThat(
             events.allValues.map {
                 it["timestamp"]

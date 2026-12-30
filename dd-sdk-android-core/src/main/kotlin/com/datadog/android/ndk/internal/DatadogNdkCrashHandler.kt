@@ -279,6 +279,7 @@ internal class DatadogNdkCrashHandler(
                     "lastViewEvent" to lastViewEvent
                 ) + (ndkCrashLog.processId?.let { mapOf("processId" to it) } ?: emptyMap()) +
                     (ndkCrashLog.inForeground?.let { mapOf("inForeground" to it) } ?: emptyMap()) +
+                    (ndkCrashLog.binaryImages?.let { mapOf("binaryImages" to it) } ?: emptyMap()) +
                     (consumed?.let { mapOf("onConsumed" to it) } ?: emptyMap()) +
                     beacon?.takeIf { it.belongsTo(ndkCrashLog) }?.let {
                         mapOf(

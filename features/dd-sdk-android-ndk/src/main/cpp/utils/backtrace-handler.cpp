@@ -5,7 +5,10 @@
  */
 
 #include "backtrace-handler.h"
+#include "elf-build-id.h"
 
+#include <charconv>
+#include <cstring>
 #include <cstdlib>
 #include <cstdio>
 #include <dlfcn.h>
@@ -15,6 +18,7 @@
 #include <unwind.h>
 #include <unistd.h>
 #include <string>
+#include <string_view>
 
 struct BacktraceState {
     uintptr_t *current;
@@ -22,6 +26,59 @@ struct BacktraceState {
 };
 
 namespace {
+    // One bounded JSON array per backtrace. Only emit complete entries, independently
+    // of the stack text budget. Cache failed lookups too, including recursive frames.
+    struct BinaryImages {
+        char *output;
+        size_t used = 0;
+        uintptr_t seen[max_stack_frames];
+        size_t count = 0;
+
+        explicit BinaryImages(char *buffer) : output(buffer) {
+            if (output) output[0] = '\0';
+        }
+
+        void add(uintptr_t base, std::string_view path) {
+            if (!output || count == max_stack_frames) return;
+            for (size_t i = 0; i < count; ++i) {
+                if (seen[i] == base) return;
+            }
+            seen[count++] = base;
+            const auto name = path.substr(path.rfind('/') + 1);
+            if (name.size() < 4 || name.size() > 255 || name.substr(name.size() - 3) != ".so") return;
+            // Never let a non-standard filename break the crash JSON.
+            for (unsigned char c : name) {
+                if (c < 0x20 || c > 0x7e || c == '"' || c == '\\') return;
+            }
+            ndk::BuildId id;
+            if (!ndk::read_build_id(base, id)) return;
+            const bool system = ndk::is_system_image(path);
+            char uuid[2 * ndk::max_build_id_bytes];
+            constexpr char hex[] = "0123456789abcdef";
+            for (size_t i = 0; i < id.size; ++i) {
+                uuid[2 * i] = hex[id.bytes[i] >> 4];
+                uuid[2 * i + 1] = hex[id.bytes[i] & 15];
+            }
+            char address[2 * sizeof(base)];
+            const auto end = std::to_chars(address, address + sizeof(address), base, 16).ptr;
+            const std::string_view parts[] = {
+                used ? "," : "[", R"({"uuid":")", {uuid, 2 * id.size},
+                R"(","name":")", name, R"(","is_system":)", system ? "true" : "false",
+                R"(,"arch":")", id.arch, R"(","load_address":"0x)",
+                {address, static_cast<size_t>(end - address)}, R"("})"
+            };
+            size_t required = 2; // Closing bracket and NUL.
+            for (auto part : parts) required += part.size();
+            if (required > max_binary_images_size - used) return;
+            for (auto part : parts) {
+                memcpy(output + used, part.data(), part.size());
+                used += part.size();
+            }
+            output[used] = ']';
+            output[used + 1] = '\0';
+        }
+    };
+
     _Unwind_Reason_Code unwind_callback(struct _Unwind_Context *context, void *arg) {
         auto *state = static_cast<BacktraceState *>(arg);
         uintptr_t pointer_to_stack_line = _Unwind_GetIP(context);
@@ -58,7 +115,8 @@ namespace {
 
     void get_info_from_address(size_t index,
                                const uintptr_t address,
-                               std::string& backtrace) {
+                               std::string& backtrace,
+                               BinaryImages &images) {
         Dl_info info;
         int fetch_info_success = dladdr(reinterpret_cast<void *>(address), &info);
         backtrace.append(std::to_string(index));
@@ -70,7 +128,9 @@ namespace {
             append_hex_address_no_prefix(offset, backtrace);
 
             backtrace.append("  ");
+            const size_t path_start = backtrace.size();
             backtrace.append(info.dli_fname);
+            const size_t path_length = backtrace.size() - path_start;
 
             if (info.dli_sname) {
                 backtrace.append(" (");
@@ -83,6 +143,8 @@ namespace {
                 }
                 backtrace.append(")");
             }
+            images.add(reinterpret_cast<uintptr_t>(info.dli_fbase),
+                       std::string_view(backtrace).substr(path_start, path_length));
         } else {
             append_hex_address_no_prefix(address, backtrace);
         }
@@ -102,18 +164,19 @@ bool copyString(const std::string &str, char *ptr, size_t max_size) {
     return copy_size == str_size;
 }
 
-bool generate_backtrace(char *backtrace_ptr, size_t start_index, size_t max_size) {
+bool generate_backtrace(char *backtrace_ptr, size_t start_index, size_t max_size, char *images) {
     // define the buffer which will hold pointers to stack memory addresses
     uintptr_t buffer[max_stack_frames];
     // we will now unwind the stack and capture all the memory addresses up to max_stack_frames in
     // the buffer
     const size_t number_of_captured_frames = capture_backtrace(buffer, max_stack_frames);
     std::string backtrace;
+    BinaryImages binary_images(images);
     backtrace.reserve(max_size);
     for (size_t idx = start_index; idx < number_of_captured_frames; ++idx) {
         // we will iterate through all the stack addresses and translate each address in
         // readable information
-        get_info_from_address(idx - start_index, buffer[idx], backtrace);
+        get_info_from_address(idx - start_index, buffer[idx], backtrace, binary_images);
         if (backtrace.length() > max_size) {
             // No reason to continue, we're at the max size we're willing to dedicate to
             // this string

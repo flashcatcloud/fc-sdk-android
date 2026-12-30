@@ -156,6 +156,36 @@ internal class DatadogLateCrashReporterTest {
     // region handleNdkCrashEvent
 
     @Test
+    fun `M report full ELF IDs W native crash with mixed valid and malformed images`(@Forgery view: ViewEvent) {
+        val previous = view.copy(date = fakeCurrentTimeMs)
+        val snapshot = previous.toJson().asJsonObject
+        whenever(mockRumEventDeserializer.deserialize(snapshot)).doReturn(previous)
+        val id = "00112233445566778899aabbccddeeff01234567"
+        val stack = "0  pc 00000012  /data/base.apk!/lib/arm64-v8a/libapp.so\n"
+        val images = JsonParser.parseString(
+            """[null,{},{"name":"libbad.so","uuid":"abc","is_system":false},
+                {"name":"libapp.so","uuid":"$id","arch":"arm64","load_address":"0x7f123000","is_system":false}]"""
+        ).asJsonArray
+        val event = mapOf(
+            "timestamp" to previous.deviceDate(),
+            "signalName" to "SIGSEGV",
+            "stacktrace" to stack,
+            "message" to "native crash",
+            "binaryImages" to images,
+            "lastViewEvent" to snapshot
+        )
+        testedHandler.handleNdkCrashEvent(event, mockRumWriter)
+        argumentCaptor<Any> {
+            verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            val error = (firstValue as ErrorEvent).toJson().asJsonObject.getAsJsonObject("error")
+            assertThat(error.get("stack").asString).isEqualTo(stack)
+            val sent = error.getAsJsonArray("binary_images")
+            assertThat(sent.size()).isEqualTo(1)
+            assertThat(sent[0]).isEqualTo(images[3])
+        }
+    }
+
+    @Test
     fun `M send RUM view+error W handleNdkCrashEvent()`(
         @StringForgery crashMessage: String,
         @LongForgery(min = 0, max = 1_000) fakeCrashDelayMs: Long,
@@ -210,6 +240,7 @@ internal class DatadogLateCrashReporterTest {
         argumentCaptor<Any> {
             verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
 
+            assertThat((firstValue as ErrorEvent).error.binaryImages).isNull()
             ErrorEventAssert.assertThat(firstValue as ErrorEvent)
                 .hasErrorId()
                 .hasApplicationId(fakeViewEvent.application.id)
