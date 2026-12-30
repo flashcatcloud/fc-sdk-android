@@ -155,6 +155,29 @@ namespace {
 
         backtrace.append("\\n");
     }
+
+    // Unwinding is the peak stack user on small worker signal stacks. Allocate
+    // formatting locals only after the unwinder has returned, even in release builds.
+    __attribute__((noinline))
+    bool format_backtrace(uintptr_t (&frames)[max_stack_frames], size_t frame_count,
+                          char *backtrace_ptr, size_t start_index, size_t max_size, char *images) {
+        std::string backtrace;
+        backtrace.reserve(max_size);
+        // A second max_stack_frames array can exhaust the signal stack on worker threads.
+        // Each frame contributes at most one base, so seen[count] can only overwrite a
+        // consumed PC (count <= idx). Read the PC by value before recording its image.
+        BinaryImages binary_images(images, frames);
+        for (size_t idx = start_index; idx < frame_count; ++idx) {
+            const uintptr_t pc = frames[idx];
+            get_info_from_address(idx - start_index, pc, backtrace, binary_images);
+            if (backtrace.length() > max_size) {
+                // No reason to continue, we're at the max size we're willing to dedicate to
+                // this string
+                break;
+            }
+        }
+        return copyString(backtrace, backtrace_ptr, max_size);
+    }
 }
 
 bool copyString(const std::string &str, char *ptr, size_t max_size) {
@@ -171,24 +194,5 @@ bool copyString(const std::string &str, char *ptr, size_t max_size) {
 bool generate_backtrace(char *backtrace_ptr, size_t start_index, size_t max_size, char *images) {
     uintptr_t frames[max_stack_frames];
     const size_t frame_count = capture_backtrace(frames, max_stack_frames);
-    std::string backtrace;
-    backtrace.reserve(max_size);
-    // A second max_stack_frames array can exhaust the signal stack on worker threads.
-    // Each frame contributes at most one base, so seen[count] can only overwrite a
-    // consumed PC (count <= idx). Read the PC by value before recording its image.
-    BinaryImages binary_images(images, frames);
-    for (size_t idx = start_index; idx < frame_count; ++idx) {
-        const uintptr_t pc = frames[idx];
-        get_info_from_address(idx - start_index, pc, backtrace, binary_images);
-        if (backtrace.length() > max_size) {
-            // No reason to continue, we're at the max size we're willing to dedicate to
-            // this string
-            break;
-        }
-    }
-    return copyString(backtrace, backtrace_ptr, max_size);
+    return format_backtrace(frames, frame_count, backtrace_ptr, start_index, max_size, images);
 }
-
-
-
-
