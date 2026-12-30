@@ -41,6 +41,7 @@ import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -286,6 +287,30 @@ internal class DatadogLateCrashReporterTest {
                 .hasVersion(fakeViewEvent.dd.documentVersion + 1)
                 .hasCrashCount((fakeViewEvent.view.crash?.count ?: 0) + 1)
                 .isActive(false)
+        }
+    }
+
+    @Test
+    fun `M report the crashed build W handleNdkCrashEvent() { app updated since the crash }`(
+        @Forgery viewEvent: ViewEvent,
+        @IntForgery(min = 1, max = 1_000_000) fakeCrashedVersionCode: Int
+    ) {
+        // Given
+        val lastView = viewEvent.copy(
+            date = fakeCurrentTimeMs - 1_000L,
+            buildVersion = fakeCrashedVersionCode.toString()
+        )
+        fakeDatadogContext = fakeDatadogContext.copy(versionCode = fakeCrashedVersionCode + 1)
+        val lastViewJson = lastView.toJson().asJsonObject
+        whenever(mockRumEventDeserializer.deserialize(lastViewJson)) doReturn lastView
+
+        // When
+        testedHandler.handleNdkCrashEvent(ndkCrash(lastView.deviceDate(), lastViewJson), mockRumWriter)
+
+        // Then
+        argumentCaptor<Any> {
+            verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            ErrorEventAssert.assertThat(firstValue as ErrorEvent).hasBuildVersion(fakeCrashedVersionCode)
         }
     }
 
@@ -958,7 +983,9 @@ internal class DatadogLateCrashReporterTest {
         forge: Forge
     ) {
         // Given
+        val fakeCrashedVersionCode = fakeDatadogContext.versionCode + 1
         val fakeViewEvent = viewEvent.copy(
+            buildVersion = fakeCrashedVersionCode.toString(),
             date = fakeCurrentTimeMs - forge.aLong(
                 min = 0L,
                 max = DatadogLateCrashReporter.VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD - 1000
@@ -1012,6 +1039,7 @@ internal class DatadogLateCrashReporterTest {
                     fakeViewEvent.view.url
                 )
                 .hasBuildId(fakeDatadogContext.appBuildId)
+                .hasBuildVersion(fakeCrashedVersionCode)
                 .hasMessage(ANRDetectorRunnable.ANR_MESSAGE)
                 .hasStackTrace(fakeThreadsDump.first { it.name == "main" }.stack)
                 .isCrash(true)
@@ -1714,6 +1742,7 @@ internal class DatadogLateCrashReporterTest {
             assertThat(view.application.id).isEqualTo(fakeApplicationId)
             assertThat(view.session.sampledForError).isNull()
             assertThat(view.dd.configuration?.sessionSampleRate).isEqualTo(fakeSampleRate)
+            ErrorEventAssert.assertThat(error).hasBuildVersion(fakeDatadogContext.versionCode)
             assertThat(error.session.id).isEqualTo(view.session.id)
             assertThat(error.view.id).isEqualTo(view.view.id)
             assertThat(error.date).isEqualTo(fakeTimestamp + offset)

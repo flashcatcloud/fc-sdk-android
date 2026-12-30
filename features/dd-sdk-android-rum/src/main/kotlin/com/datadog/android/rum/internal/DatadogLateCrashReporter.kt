@@ -750,6 +750,7 @@ internal class DatadogLateCrashReporter(
                 timeSinceAppStart = timeSinceAppStartMs
             ),
             version = viewEvent.version,
+            buildVersion = viewEvent.buildVersion,
             ddtags = buildDDTagsString(datadogContext)
         )
     }
