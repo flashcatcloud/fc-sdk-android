@@ -18,9 +18,14 @@ class PrepareReleaseTest(unittest.TestCase):
         self.assertEqual(release.resolve_version('workflow_dispatch', 'tag', 'v0.7.7', '0.7.7'), '0.7.7')
         self.assertEqual(release.resolve_version('push', 'tag', 'v0.7.7', ''), '0.7.7')
 
+    def test_two_digit_patch(self):
+        for version in ('0.7.10', '0.7.99', '99.99.99'):
+            self.assertEqual(release.resolve_version('push', 'tag', f'v{version}', ''), version)
+            self.assertEqual(release.resolve_version('workflow_dispatch', 'branch', 'publish', version), version)
+
     def test_invalid_versions_and_events(self):
         for version in ('', 'v0.7.7', '0.7.7-SNAPSHOT', '0.7', '0.7.7.1', '0.7.7\n', ' 0.7.7',
-                        '00.7.7', '100.0.0', '0.100.0', '0.7.10', '$(touch injected)'):
+                        '00.7.7', '100.0.0', '0.100.0', '0.7.100', '$(touch injected)'):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 release.resolve_version('workflow_dispatch', 'branch', 'publish', version)
         with self.assertRaises(ValueError):

@@ -1,6 +1,8 @@
-# Unreleased
+# 0.7.10 / 2026-12-30
 
 * [FIX] RUM: Native crashes and fatal ANRs now include the app build number (`build_version`) saved with the last view or session. If neither recorded it, the report omits the build number to avoid attributing the crash to a later build. JVM and native crash beacons also include the build number.
+
+* [CHANGE] The SDK now reserves two digits for the patch number in `BuildConfig.SDK_VERSION_CODE`. Version `0.7.10` uses code `710`. This does not change your app’s version code.
 
 # 0.7.9 / 2026-12-30
 

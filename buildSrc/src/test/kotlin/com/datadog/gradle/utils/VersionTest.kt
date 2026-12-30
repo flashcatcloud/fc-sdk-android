@@ -41,7 +41,7 @@ class VersionTest {
         val code = Version(3, 12, 7).code
 
         // Then
-        assertThat(code).isEqualTo(3127)
+        assertThat(code).isEqualTo(31207)
     }
 
     @Test

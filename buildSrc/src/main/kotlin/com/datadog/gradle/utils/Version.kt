@@ -74,7 +74,7 @@ data class Version(
         }
 
     companion object {
-        internal const val MAX_HOTFIX = 10
+        internal const val MAX_HOTFIX = 100
         internal const val MAX_MINOR = 100
         internal const val MAX_MAJOR = 100
     }

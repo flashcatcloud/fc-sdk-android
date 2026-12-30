@@ -20,8 +20,8 @@ def resolve_version(event, ref_type, ref_name, requested):
         raise ValueError('Enter a release version such as 0.7.7, without v, whitespace or a SNAPSHOT suffix.')
     # Match Version's versionCode ranges; reject unsupported versions before the expensive build.
     major, minor, patch = (int(part) for part in version.split('.'))
-    if major >= 100 or minor >= 100 or patch >= 10:
-        raise ValueError('SDK versionCode currently requires major/minor < 100 and patch < 10.')
+    if major >= 100 or minor >= 100 or patch >= 100:
+        raise ValueError('SDK versionCode currently requires major, minor and patch < 100.')
     if ref_type == 'tag' and ref_name != f'v{version}':
         raise ValueError('The entered version must match the selected tag.')
     return version
