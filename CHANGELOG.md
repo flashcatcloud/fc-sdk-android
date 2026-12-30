@@ -1,4 +1,4 @@
-# Unreleased
+# 0.7.9 / 2026-12-30
 
 * [FIX] NDK Crash Reports: preserve the first native crash report when multiple threads crash together, even when crash beacons are disabled.
 
