@@ -6,6 +6,7 @@
 
 package com.datadog.android.ndk.internal
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
@@ -20,7 +21,8 @@ internal data class NdkCrashLog(
     val message: String,
     val stacktrace: String,
     val processId: Long? = null,
-    val inForeground: Boolean? = null
+    val inForeground: Boolean? = null,
+    val binaryImages: JsonArray? = null
 ) {
 
     internal fun toJson(): String {
@@ -33,6 +35,7 @@ internal data class NdkCrashLog(
         jsonObject.addProperty(STACKTRACE_KEY_NAME, stacktrace)
         processId?.let { jsonObject.addProperty(PROCESS_ID_KEY_NAME, it) }
         inForeground?.let { jsonObject.addProperty(IN_FOREGROUND_KEY_NAME, it) }
+        binaryImages?.let { jsonObject.add(BINARY_IMAGES_KEY_NAME, it) }
         return jsonObject.toString()
     }
 
@@ -46,6 +49,7 @@ internal data class NdkCrashLog(
         internal const val STACKTRACE_KEY_NAME = "stacktrace"
         internal const val PROCESS_ID_KEY_NAME = "process_id"
         internal const val IN_FOREGROUND_KEY_NAME = "in_foreground"
+        private const val BINARY_IMAGES_KEY_NAME = "binary_images"
 
         @Suppress("UnsafeThirdPartyFunctionCall")
         @Throws(JsonParseException::class, IllegalStateException::class)
@@ -61,7 +65,8 @@ internal data class NdkCrashLog(
                 jsonObject.get(STACKTRACE_KEY_NAME).asString,
                 jsonObject.get(PROCESS_ID_KEY_NAME)?.takeUnless { it is JsonNull }?.asLong,
                 jsonObject.get(IN_FOREGROUND_KEY_NAME)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }
-                    ?.asBoolean
+                    ?.asBoolean,
+                jsonObject.get(BINARY_IMAGES_KEY_NAME)?.takeIf { it.isJsonArray }?.asJsonArray
             )
         }
     }

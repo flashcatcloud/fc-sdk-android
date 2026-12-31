@@ -49,8 +49,20 @@ class SdkVersionTest {
     }
 
     @Test
+    fun `two digit patches have distinct increasing release codes`() {
+        val tagged = resolveSdkVersion("0.7.10", "tag", "v0.7.10", "push")
+        assertThat(tagged.name).isEqualTo("0.7.10")
+        assertThat(tagged.code).isEqualTo(710)
+        assertThat(resolveSdkVersion("0.7.10", "branch", "publish", "workflow_dispatch")).isEqualTo(tagged)
+        val codes = listOf("0.7.9", "0.7.10", "0.7.99", "0.8.0", "99.99.99").map {
+            resolveSdkVersion(null, "tag", "v$it", "push").code
+        }
+        assertThat(codes).containsExactly(709, 710, 799, 800, 999999)
+    }
+
+    @Test
     fun `reject versions outside versionCode ranges`() {
-        for (value in listOf("100.0.0", "0.100.0", "0.7.10", "999999999999999.0.0")) {
+        for (value in listOf("100.0.0", "0.100.0", "0.7.100", "999999999999999.0.0")) {
             assertThatThrownBy { resolveSdkVersion(value, "branch", "publish", "workflow_dispatch") }
                 .isInstanceOf(IllegalArgumentException::class.java)
         }

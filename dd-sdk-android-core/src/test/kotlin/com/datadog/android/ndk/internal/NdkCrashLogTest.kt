@@ -7,6 +7,7 @@
 package com.datadog.android.ndk.internal
 
 import com.datadog.android.utils.forge.Configurator
+import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -54,9 +55,23 @@ internal class NdkCrashLogTest {
     }
 
     @Test
+    fun `M retain ELF images W recovering the native report`(@Forgery crash: NdkCrashLog) {
+        val images = JsonParser.parseString(
+            """[{"uuid":"00112233445566778899aabbccddeeff01234567","name":"libapp.so","is_system":false}]"""
+        ).asJsonArray
+        val raw = JsonParser.parseString(crash.toJson()).asJsonObject
+        raw.add("binary_images", images)
+        val recovered = NdkCrashLog.fromJson(raw.toString())
+        assertThat(recovered.binaryImages).isEqualTo(images)
+        assertThat(NdkCrashLog.fromJson(recovered.toJson())).isEqualTo(recovered)
+        raw.addProperty("binary_images", "invalid")
+        assertThat(NdkCrashLog.fromJson(raw.toString())).isEqualTo(crash)
+    }
+
+    @Test
     fun `M read legacy native crash W process ID is absent`(@Forgery crash: NdkCrashLog) {
         val legacy = crash.copy(processId = null, inForeground = null)
-        assertThat(legacy.toJson()).doesNotContain("process_id", "in_foreground")
+        assertThat(legacy.toJson()).doesNotContain("process_id", "in_foreground", "binary_images")
         assertThat(NdkCrashLog.fromJson(legacy.toJson())).isEqualTo(legacy)
     }
 }

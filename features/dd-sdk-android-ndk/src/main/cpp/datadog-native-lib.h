@@ -27,7 +27,8 @@ void write_crash_report(int signum,
                         bool foreground,
                         const char *signal_name,
                         const char *error_message,
-                        const char *error_stacktrace);
+                        const char *error_stacktrace,
+                        const char *binary_images);
 
 #ifndef NDEBUG
 void lockMutex();

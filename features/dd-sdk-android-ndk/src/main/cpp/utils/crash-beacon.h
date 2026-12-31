@@ -11,8 +11,8 @@
 // its answer on a second pipe for at most the beacon timeout. write(), poll() and clock_gettime()
 // are async-signal-safe; nothing else runs on the crashed thread.
 //
-// Off unless the app turned the beacon on: until crash_beacon_install() succeeds, the signal
-// handler only reads crash_beacon_installed, which is 0, and the crash goes exactly as before.
+// Report ownership applies to all native crashes. Waking Java and waiting for a beacon reply
+// remain opt-in.
 
 #ifndef CRASH_BEACON_H
 #define CRASH_BEACON_H
@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-/* 1 once the beacon pipes exist; the only state the signal handler reads when the beacon is off. */
+/* 1 once the beacon pipes exist. */
 extern volatile sig_atomic_t crash_beacon_installed;
 
 /* Creates the pipes, once. Returns false, and leaves the beacon off, when they cannot be. */
@@ -43,7 +43,7 @@ int crash_beacon_wait_for_crash(void);
 /* Beacon thread: tells the crashed thread it may go on. */
 void crash_beacon_finish(void);
 
-/* Claim before unwinding or writing. A losing thread must not touch the report or handler chain. */
+/* Claim before unwinding or writing. A losing thread must not touch the report. */
 bool crash_beacon_try_claim(int signum);
 /* A recursive fault while unwinding must never park the owner itself. */
 bool crash_beacon_is_owner(void);
@@ -60,12 +60,8 @@ void crash_beacon_on_crash(void);
 /* Signal handler: the crash was survived (the previous handler returned); a later one starts afresh. */
 void crash_beacon_reset(void);
 
-/*
- * Signal handler, for a crash while a beacon is under way. Parks this thread for good, so the first
- * crash's report is kept and the first crash ends the process; a crash on the beacon thread itself
- * also lets the first crash go on at once instead of waiting out the timeout.
- */
-void crash_beacon_park(void);
+/* Wait for the owner to finish handing off. False if the owner did not return in time. */
+bool crash_beacon_wait_for_owner(void);
 
 #ifdef __cplusplus
 }

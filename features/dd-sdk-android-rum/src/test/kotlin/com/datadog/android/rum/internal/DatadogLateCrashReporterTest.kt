@@ -41,6 +41,7 @@ import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -156,6 +157,36 @@ internal class DatadogLateCrashReporterTest {
     // region handleNdkCrashEvent
 
     @Test
+    fun `M report full ELF IDs W native crash with mixed valid and malformed images`(@Forgery view: ViewEvent) {
+        val previous = view.copy(date = fakeCurrentTimeMs)
+        val snapshot = previous.toJson().asJsonObject
+        whenever(mockRumEventDeserializer.deserialize(snapshot)).doReturn(previous)
+        val id = "00112233445566778899aabbccddeeff01234567"
+        val stack = "0  pc 00000012  /data/base.apk!/lib/arm64-v8a/libapp.so\n"
+        val images = JsonParser.parseString(
+            """[null,{},{"name":"libbad.so","uuid":"abc","is_system":false},
+                {"name":"libapp.so","uuid":"$id","arch":"arm64","load_address":"0x7f123000","is_system":false}]"""
+        ).asJsonArray
+        val event = mapOf(
+            "timestamp" to previous.deviceDate(),
+            "signalName" to "SIGSEGV",
+            "stacktrace" to stack,
+            "message" to "native crash",
+            "binaryImages" to images,
+            "lastViewEvent" to snapshot
+        )
+        testedHandler.handleNdkCrashEvent(event, mockRumWriter)
+        argumentCaptor<Any> {
+            verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            val error = (firstValue as ErrorEvent).toJson().asJsonObject.getAsJsonObject("error")
+            assertThat(error.get("stack").asString).isEqualTo(stack)
+            val sent = error.getAsJsonArray("binary_images")
+            assertThat(sent.size()).isEqualTo(1)
+            assertThat(sent[0]).isEqualTo(images[3])
+        }
+    }
+
+    @Test
     fun `M send RUM view+error W handleNdkCrashEvent()`(
         @StringForgery crashMessage: String,
         @LongForgery(min = 0, max = 1_000) fakeCrashDelayMs: Long,
@@ -210,6 +241,7 @@ internal class DatadogLateCrashReporterTest {
         argumentCaptor<Any> {
             verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
 
+            assertThat((firstValue as ErrorEvent).error.binaryImages).isNull()
             ErrorEventAssert.assertThat(firstValue as ErrorEvent)
                 .hasErrorId()
                 .hasApplicationId(fakeViewEvent.application.id)
@@ -255,6 +287,30 @@ internal class DatadogLateCrashReporterTest {
                 .hasVersion(fakeViewEvent.dd.documentVersion + 1)
                 .hasCrashCount((fakeViewEvent.view.crash?.count ?: 0) + 1)
                 .isActive(false)
+        }
+    }
+
+    @Test
+    fun `M report the crashed build W handleNdkCrashEvent() { app updated since the crash }`(
+        @Forgery viewEvent: ViewEvent,
+        @IntForgery(min = 1, max = 1_000_000) fakeCrashedVersionCode: Int
+    ) {
+        // Given
+        val lastView = viewEvent.copy(
+            date = fakeCurrentTimeMs - 1_000L,
+            buildVersion = fakeCrashedVersionCode.toString()
+        )
+        fakeDatadogContext = fakeDatadogContext.copy(versionCode = fakeCrashedVersionCode + 1)
+        val lastViewJson = lastView.toJson().asJsonObject
+        whenever(mockRumEventDeserializer.deserialize(lastViewJson)) doReturn lastView
+
+        // When
+        testedHandler.handleNdkCrashEvent(ndkCrash(lastView.deviceDate(), lastViewJson), mockRumWriter)
+
+        // Then
+        argumentCaptor<Any> {
+            verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            ErrorEventAssert.assertThat(firstValue as ErrorEvent).hasBuildVersion(fakeCrashedVersionCode)
         }
     }
 
@@ -927,7 +983,9 @@ internal class DatadogLateCrashReporterTest {
         forge: Forge
     ) {
         // Given
+        val fakeCrashedVersionCode = fakeDatadogContext.versionCode + 1
         val fakeViewEvent = viewEvent.copy(
+            buildVersion = fakeCrashedVersionCode.toString(),
             date = fakeCurrentTimeMs - forge.aLong(
                 min = 0L,
                 max = DatadogLateCrashReporter.VIEW_EVENT_AVAILABILITY_TIME_THRESHOLD - 1000
@@ -981,6 +1039,7 @@ internal class DatadogLateCrashReporterTest {
                     fakeViewEvent.view.url
                 )
                 .hasBuildId(fakeDatadogContext.appBuildId)
+                .hasBuildVersion(fakeCrashedVersionCode)
                 .hasMessage(ANRDetectorRunnable.ANR_MESSAGE)
                 .hasStackTrace(fakeThreadsDump.first { it.name == "main" }.stack)
                 .isCrash(true)
@@ -1683,6 +1742,8 @@ internal class DatadogLateCrashReporterTest {
             assertThat(view.application.id).isEqualTo(fakeApplicationId)
             assertThat(view.session.sampledForError).isNull()
             assertThat(view.dd.configuration?.sessionSampleRate).isEqualTo(fakeSampleRate)
+            assertThat(error.toJson().asJsonObject.has("build_version")).isFalse()
+            assertThat(view.buildVersion).isNull()
             assertThat(error.session.id).isEqualTo(view.session.id)
             assertThat(error.view.id).isEqualTo(view.view.id)
             assertThat(error.date).isEqualTo(fakeTimestamp + offset)
@@ -1820,7 +1881,15 @@ internal class DatadogLateCrashReporterTest {
         @FloatForgery(min = 1f, max = 100f) fakeSampleRate: Float
     ) {
         // Given - the session was drawn as kept, and crashed before its first view
-        val drawn = DatadogLateCrashReporter.CrashSession("tracked-session", fakeApplicationId, fakeSampleRate, false)
+        fakeDatadogContext = fakeDatadogContext.copy(version = "2.0", versionCode = 101)
+        val drawn = DatadogLateCrashReporter.CrashSession(
+            "tracked-session",
+            fakeApplicationId,
+            fakeSampleRate,
+            sampledForError = false,
+            version = "1.0",
+            buildVersion = "100"
+        )
         val marker = trackedMarker(drawn, date = fakeTimestamp - 1_000)
 
         // When
@@ -1836,6 +1905,11 @@ internal class DatadogLateCrashReporterTest {
             val error = allValues.filterIsInstance<ErrorEvent>().single()
             val view = allValues.filterIsInstance<ViewEvent>().single()
             assertThat(view.session.id).isEqualTo("tracked-session")
+            assertThat(view.version).isEqualTo("1.0")
+            assertThat(view.buildVersion).isEqualTo("100")
+            assertThat(view.ddtags).contains(",version:1.0,")
+            assertThat(error.ddtags).contains(",version:1.0,")
+            ErrorEventAssert.assertThat(error).hasVersion("1.0").hasBuildVersion(100)
             assertThat(view.application.id).isEqualTo(fakeApplicationId)
             assertThat(view.session.sampledForError).isNull()
             assertThat(view.dd.configuration?.sessionSampleRate).isEqualTo(fakeSampleRate)
@@ -1880,6 +1954,9 @@ internal class DatadogLateCrashReporterTest {
             verify(mockRumDataWriter).writeSerialized(mockEventBatchWriter, serializedError, EventType.CRASH)
         }
         val view = viewCaptor.firstValue
+        // A legacy marker identifies the session, but has no record of the crashed build.
+        assertThat(errorCaptor.firstValue.buildVersion).isNull()
+        assertThat(view.buildVersion).isNull()
         assertThat(view.session.id).isEqualTo("withheld-session")
         assertThat(view.session.sampledForError).isTrue
         assertThat(view.dd.configuration?.sessionSampleRate).isEqualTo(0f)
@@ -2121,6 +2198,8 @@ internal class DatadogLateCrashReporterTest {
             }
             val error = firstValue as ErrorEvent
             val view = secondValue as ViewEvent
+            assertThat(error.buildVersion).isNull()
+            assertThat(view.buildVersion).isNull()
             assertThat(error.view.inForeground).isTrue()
             assertThat(error.session.sampled).isTrue()
             assertThat(error.error.category).isEqualTo(ErrorEvent.Category.ANR)
@@ -2219,7 +2298,15 @@ internal class DatadogLateCrashReporterTest {
         forge: Forge
     ) {
         // Given - not the last exit: dated within the crashed run, the marker says which session it was
-        val drawn = DatadogLateCrashReporter.CrashSession("tracked-session", fakeApplicationId, 50f, false)
+        fakeDatadogContext = fakeDatadogContext.copy(version = "2.0", versionCode = 101)
+        val drawn = DatadogLateCrashReporter.CrashSession(
+            "tracked-session",
+            fakeApplicationId,
+            50f,
+            sampledForError = false,
+            version = "1.0",
+            buildVersion = "100"
+        )
         whenever(mockAndroidTraceParser.parse(any())) doReturn forge.anrCrashThreadDump()
         val mockAnrExitInfo = anrExitInfo(fakeTimestamp, ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND)
 
@@ -2240,6 +2327,11 @@ internal class DatadogLateCrashReporterTest {
             val error = allValues.filterIsInstance<ErrorEvent>().single()
             val view = allValues.filterIsInstance<ViewEvent>().single()
             assertThat(view.session.id).isEqualTo("tracked-session")
+            assertThat(view.version).isEqualTo("1.0")
+            assertThat(view.buildVersion).isEqualTo("100")
+            assertThat(view.ddtags).contains(",version:1.0,")
+            assertThat(error.ddtags).contains(",version:1.0,")
+            ErrorEventAssert.assertThat(error).hasVersion("1.0").hasBuildVersion(100)
             assertThat(view.dd.configuration?.sessionSampleRate).isEqualTo(50f)
             assertThat(error.session.id).isEqualTo("tracked-session")
         }
@@ -2526,6 +2618,8 @@ internal class DatadogLateCrashReporterTest {
             verify(mockRumWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
             val error = allValues.filterIsInstance<ErrorEvent>().single()
             val view = allValues.filterIsInstance<ViewEvent>().single()
+            assertThat(error.buildVersion).isNull()
+            assertThat(view.buildVersion).isNull()
             assertThat(error.session.id).isEqualTo(view.session.id).isNotEqualTo(lastViewEvent.session.id)
             assertThat(view.view.name).isEqualTo("ApplicationLaunch")
         }

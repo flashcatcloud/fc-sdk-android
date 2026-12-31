@@ -182,6 +182,7 @@ internal class CrashBeaconTest {
         assertThat(body.getString("view_id")).isEqualTo(fakeRumContext.viewId)
         assertThat(body.getString("view_name")).isEqualTo(fakeRumContext.viewName)
         assertThat(body.getString("version")).isEqualTo(fakeDatadogContext.version)
+        assertThat(body.get("build_version")).isEqualTo(fakeDatadogContext.versionCode.toString())
         assertThat(body.getString("service")).isEqualTo(fakeDatadogContext.service)
         assertThat(body.getString("sdk_version")).isEqualTo(fakeDatadogContext.sdkVersion)
         assertThat(body.getString("source")).isEqualTo(fakeDatadogContext.source)
@@ -193,7 +194,7 @@ internal class CrashBeaconTest {
     @Test
     fun `M preserve symbolication identifiers W send() { native crash }`() {
         whenever(mockCall.execute()) doReturn response(202)
-        fakeDatadogContext = fakeDatadogContext.copy(appBuildId = "build-a")
+        fakeDatadogContext = fakeDatadogContext.copy(appBuildId = "build-a", versionCode = 100)
 
         testedBeacon.send(
             { fakeDatadogContext },
@@ -202,13 +203,38 @@ internal class CrashBeaconTest {
             1_000_000L,
             4_000L,
             stack = "0  pc 0000abcd  /data/app/libapp.so",
-            sourceType = "ndk"
+            sourceType = "ndk",
+            binaryImages = """[{"is_system":true},{"name":"libapp.so","uuid":"00112233445566778899aabbccddeeff"}]"""
         )
 
         val body = sentBody()
+        val images = body.getJSONArray("crash_binary_images")
+        assertThat(images.length()).isEqualTo(1)
+        assertThat(images.getJSONObject(0).getString("uuid")).isEqualTo("00112233445566778899aabbccddeeff")
         assertThat(body.getString("source_type")).isEqualTo("ndk")
         assertThat(body.getString("build_id")).isEqualTo("build-a")
+        assertThat(body.get("build_version")).isEqualTo("100")
         assertThat(body.getString("arch")).isEqualTo(fakeDatadogContext.deviceInfo.architecture)
+    }
+
+    @Test
+    fun `M keep bounded stack W payload() { malformed or oversized image list }`() {
+        for (raw in listOf("[invalid", """[{"name":"${"a".repeat(3000)}"}]""")) {
+            val body = testedBeacon.payload(
+                fakeDatadogContext,
+                fakeRumContext,
+                "SIGSEGV",
+                "native crash",
+                1_000_000L,
+                4_000L,
+                stack = "0  pc 0000abcd  /data/app/libapp.so\n".repeat(500),
+                sourceType = "ndk",
+                binaryImages = raw
+            )
+            assertThat(body.toByteArray().size).isLessThanOrEqualTo(CrashBeacon.MAX_BEACON_BYTES)
+            assertThat(JSONObject(body).has("crash_binary_images")).isFalse()
+            assertThat(JSONObject(body).getString("crash_stack")).contains("libapp.so")
+        }
     }
 
     @Test

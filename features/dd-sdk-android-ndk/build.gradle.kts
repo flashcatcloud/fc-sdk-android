@@ -67,6 +67,18 @@ android {
     ndkVersion = Dependencies.Versions.Ndk
 }
 
+// A real signal in a standalone process exercises the optimized library without
+// terminating AndroidJUnitRunner. Select an arm64 device with ANDROID_SERIAL.
+tasks.register<Exec>("checkArm64SignalStack") {
+    group = "verification"
+    description = "Check that a worker SIGSEGV writes a report on a 16 KiB signal stack"
+    dependsOn("assembleRelease")
+    val sdk = androidComponents.sdkComponents
+    environment("ANDROID_NDK_HOME", sdk.ndkDirectory.get().asFile)
+    environment("ADB", sdk.adb.get().asFile)
+    commandLine("python3", "src/test/signal-stack/run.py")
+}
+
 dependencies {
     implementation(project(":dd-sdk-android-internal"))
     api(project(":dd-sdk-android-core"))
