@@ -69,7 +69,8 @@ internal class SnapshotProducer(
             val localMappingContext = resolvePrivacyOverrides(view, mappingContext)
             val traversedTreeView = treeViewTraversal.traverse(view, localMappingContext, recordedDataQueueRefs)
             val nextTraversalStrategy = traversedTreeView.nextActionStrategy
-            val resolvedWireframes = traversedTreeView.mappedWireframes
+            // Copy before visiting children: their mapper may reuse the list returned for this view.
+            val resolvedWireframes = traversedTreeView.mappedWireframes.toList()
             if (nextTraversalStrategy == TraversalStrategy.STOP_AND_DROP_NODE) {
                 return null
             }

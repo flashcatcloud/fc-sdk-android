@@ -1,3 +1,7 @@
+# Unreleased
+
+* [FIX] Session Replay: prevent a crash or incorrect wireframes when a custom view mapper reuses or changes the wireframe list it returned.
+
 # 0.7.10 / 2026-12-30
 
 * [FIX] RUM: Native crashes and fatal ANRs now include the app build number (`build_version`) saved with the last view or session. If neither recorded it, the report omits the build number to avoid attributing the crash to a later build. JVM and native crash beacons also include the build number.
@@ -12,7 +16,6 @@
 
 # 0.7.8 / 2026-12-24
 
-* [FIX] Session Replay: prevent a crash when a view mapper changes its wireframe list after a frame has been captured.
 * [FIX] RUM: keep the original view and session when reporting a native crash or fatal ANR after the SDK clock correction changes between launches.
 * [FIX] RUM: reduce missing JVM crashes during cold starts, especially with the screen off. If storage is busy, the uncaught exception handler now waits up to one second for pending writes before handing off.
 * [FIX] RUM: restore Android 6.0 (API 23) compatibility for JVM crash persistence.
