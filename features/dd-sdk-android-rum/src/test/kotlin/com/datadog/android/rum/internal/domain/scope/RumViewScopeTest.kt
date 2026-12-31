@@ -8772,7 +8772,7 @@ internal class RumViewScopeTest {
         // view into the session that has just been drawn, so it must take the draw it is handed
         // rather than copy the one that ended - and this scope's own values are exactly what it
         // would copy if that regressed.
-        val expectedSampleRate = testedScope.sampleRate + 1f
+        val expectedSampleRate = if (testedScope.sampleRate == 100f) 50f else 100f
         val expectedDrawnConfiguration = DrawnConfiguration(version = 11)
 
         // When

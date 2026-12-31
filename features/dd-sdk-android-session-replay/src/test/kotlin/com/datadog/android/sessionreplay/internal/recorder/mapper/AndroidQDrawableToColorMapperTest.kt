@@ -18,7 +18,6 @@ import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
@@ -43,24 +42,22 @@ class AndroidQDrawableToColorMapperTest : AndroidMDrawableToColorMapperTest() {
 
     @Test
     fun `M map GradientDrawable to fill paint's color blend color W mapDrawableToColor()`(
-        @IntForgery fillPaintColor: Int,
+        @IntForgery(min = 1, max = 256) baseAlpha: Int,
+        @IntForgery(min = 0, max = 0x1000000) baseColor: Int,
         @IntForgery blendFilterColor: Int,
         forge: Forge
     ) {
         // Given
         val blendColor = blendFilterColor and 0xFFFFFF
-        val expectedBlendColor = ((fillPaintColor.toLong() and 0xFF000000) or blendColor.toLong()).toInt()
+        val expectedBlendColor = (baseAlpha shl 24) or blendColor
         val blendMode = forge.anElementFrom(AndroidQDrawableToColorMapper.blendModesReturningBlendColor)
         val mockColorFilter = mock<BlendModeColorFilter>().apply {
             whenever(this.color) doReturn blendColor
             whenever(this.mode) doReturn blendMode
         }
-        val baseColor = fillPaintColor and 0xFFFFFF
-        val baseAlpha = (fillPaintColor.toLong() and 0xFF000000) shr 24
-        assumeTrue(baseAlpha != 0L)
         val mockFillPaint = mock<Paint>().apply {
             whenever(this.color) doReturn baseColor
-            whenever(this.alpha) doReturn baseAlpha.toInt()
+            whenever(this.alpha) doReturn baseAlpha
             whenever(this.colorFilter) doReturn mockColorFilter
         }
         val gradientDrawable = GradientDrawable().apply {
@@ -107,7 +104,8 @@ class AndroidQDrawableToColorMapperTest : AndroidMDrawableToColorMapperTest() {
 
     @Test
     fun `M map GradientDrawable to fill paint's color W mapDrawableToColor()`(
-        @IntForgery fillPaintColor: Int,
+        @IntForgery(min = 1, max = 256) baseAlpha: Int,
+        @IntForgery(min = 0, max = 0x1000000) baseColor: Int,
         @IntForgery blendFilterColor: Int,
         forge: Forge
     ) {
@@ -118,12 +116,9 @@ class AndroidQDrawableToColorMapperTest : AndroidMDrawableToColorMapperTest() {
             whenever(this.color) doReturn blendColor
             whenever(this.mode) doReturn blendMode
         }
-        val baseColor = fillPaintColor and 0xFFFFFF
-        val baseAlpha = (fillPaintColor.toLong() and 0xFF000000) shr 24
-        assumeTrue(baseAlpha != 0L)
         val mockFillPaint = mock<Paint>().apply {
             whenever(this.color) doReturn baseColor
-            whenever(this.alpha) doReturn baseAlpha.toInt()
+            whenever(this.alpha) doReturn baseAlpha
             whenever(this.colorFilter) doReturn mockColorFilter
         }
         val gradientDrawable = GradientDrawable().apply {
@@ -134,7 +129,7 @@ class AndroidQDrawableToColorMapperTest : AndroidMDrawableToColorMapperTest() {
         val result = testedMapper.mapDrawableToColor(gradientDrawable, mockInternalLogger)
 
         // Then
-        assertThat(result).isEqualTo(fillPaintColor)
+        assertThat(result).isEqualTo((baseAlpha shl 24) or baseColor)
     }
 
     @Test

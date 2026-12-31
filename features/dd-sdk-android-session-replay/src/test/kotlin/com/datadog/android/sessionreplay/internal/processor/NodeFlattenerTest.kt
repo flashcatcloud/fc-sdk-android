@@ -15,7 +15,6 @@ import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
@@ -136,36 +135,28 @@ internal class NodeFlattenerTest {
     }
 
     @Test
-    fun `M not have ConcurrentModificationException W modifying nodes concurrently`(forge: Forge) {
+    fun `M keep captured wireframes W source changes before and during flattening`(forge: Forge) {
         // Given
-        val maxWidth = forge.aLong(2, 1000)
-        val maxHeight = forge.aLong(2, 1000)
-        val wireframeSize = forge.anInt(min = 10, max = 100)
-        val expectedList: MutableList<MobileSegment.Wireframe> =
-            Array<MobileSegment.Wireframe>(wireframeSize) {
-                // just to avoid collisions we will add the wireframes manually
-                val width = forge.aLong(min = 1, max = maxWidth)
-                val height = forge.aLong(min = 1, max = maxHeight)
-                val x = it * maxWidth
-                val y = it * maxHeight
-                forge.getForgery<MobileSegment.Wireframe.ShapeWireframe>()
-                    .copy(width = width, height = height, x = x, y = y)
-            }.toMutableList()
-        val fakeSnapshot = generateFlattenNodeFromList(expectedList)
+        val source = MutableList(32) { index ->
+            forge.getForgery<MobileSegment.Wireframe.ShapeWireframe>().copy(id = index.toLong())
+        }
+        val expectedIds = source.map { it.id }
+        val snapshot = generateFlattenNodeFromList(source)
+        // Force a mutation before the processor starts, independent of worker scheduling.
+        source.removeAt(0)
+        val worker = Thread { source.clear() }
 
         // When
-        val thread = Thread {
-            repeat(forge.anInt(1, wireframeSize - 1)) {
-                expectedList.removeAt(0)
-            }
+        worker.start()
+        val result = try {
+            testedNodeFlattener.flattenNode(snapshot)
+        } finally {
+            worker.join()
         }
 
         // Then
-        assertDoesNotThrow {
-            thread.start()
-            testedNodeFlattener.flattenNode(fakeSnapshot)
-            thread.join()
-        }
+        assertThat(source).isEmpty()
+        assertThat(result.map { it.id() }).isEqualTo(expectedIds)
     }
 
     // endregion

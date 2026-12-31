@@ -174,6 +174,38 @@ internal class SnapshotProducerTest {
     }
 
     @Test
+    fun `M keep parent wireframes W produce() { mapper reuses its list for the child }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeRoot = forge.aMockViewWithChildren(1, 0, 1)
+        val parentWireframe = forge.getForgery<MobileSegment.Wireframe.ShapeWireframe>().copy(id = 1L)
+        val childWireframe = forge.getForgery<MobileSegment.Wireframe.ShapeWireframe>().copy(id = 2L)
+        val reusedList = mutableListOf<MobileSegment.Wireframe>()
+        whenever(mockTreeViewTraversal.traverse(any(), any(), any())).thenAnswer {
+            reusedList.clear()
+            reusedList.add(if (it.getArgument<View>(0) === fakeRoot) parentWireframe else childWireframe)
+            TreeViewTraversal.TraversedTreeView(reusedList, TraversalStrategy.TRAVERSE_ALL_CHILDREN)
+        }
+
+        // When
+        val snapshot = testedSnapshotProducer.produce(
+            fakeRoot,
+            fakeSystemInformation,
+            fakeTextAndInputPrivacy,
+            fakeImagePrivacy,
+            mockRecordedDataQueueRefs
+        )
+
+        // Then
+        checkNotNull(snapshot)
+        assertThat(snapshot.wireframes).containsExactly(parentWireframe)
+        assertThat(snapshot.children).hasSize(1)
+        assertThat(snapshot.children.first().wireframes).containsExactly(childWireframe)
+        assertThat(snapshot.children.first().parents).containsExactly(parentWireframe)
+    }
+
+    @Test
     fun `M produce a tree of Nodes W produce(){ tree view, TRAVERSE_ALL_CHILDREN strategy  }`(
         forge: Forge
     ) {
